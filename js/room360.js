@@ -1,4 +1,4 @@
-// KOKO OS — True 360° Spherical WebGL Room + 3D Floating Green Orbital Point-Light + Raymarched Depth Shadows + Gyro + VR
+// KOKO OS — True 360° Spherical WebGL Room + Matte/Fabric Oren-Nayar GI + 24-Step Jittered Shadows + Small Green-Core Orbital Light + Gyro + VR
 (function () {
   const DATA = window.KOKO_DATA;
   const OS = window.KokoOS;
@@ -84,7 +84,6 @@
     lastX = e.clientX;
     lastY = e.clientY;
 
-    // Slower precision sensitivity for accurate 360° camera control
     const sens = (fovDeg / 75) * 0.0020;
     velYaw = -dx * sens;
     velPitch = dy * sens;
@@ -106,7 +105,6 @@
     fovDeg = Math.max(42, Math.min(102, fovDeg + e.deltaY * 0.032));
   }, { passive: false });
 
-  // WebGL Spherical Ray Projection + 3D Floating Green Orbital Point-Light + 8-Step Depth Raymarched Shadows
   const vsSrc = `
     attribute vec2 aPos;
     varying vec2 vNdc;
@@ -145,6 +143,31 @@
       return vec2(lon / TWO_PI + 0.5, 0.5 - lat / PI);
     }
 
+    // Inverse-depth (disparity) to physical radial distance
+    float depthToDist(float d) {
+      return 1.0 / (0.22 + clamp(d, 0.0, 1.0) * 0.92);
+    }
+
+    // Interleaved gradient noise to eliminate raymarch banding / ghost copies
+    float ign(vec2 p) {
+      return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+    }
+
+    // Oren-Nayar rough diffuse model for natural matte plaster, wood, and fabric (zero plastic look)
+    float orenNayar(vec3 N, vec3 L, vec3 V, float roughness) {
+      float ndl = max(dot(N, L), 0.0);
+      float ndv = max(dot(N, V), 0.0);
+      float r2 = roughness * roughness;
+      float A = 1.0 - 0.5 * (r2 / (r2 + 0.33));
+      float B = 0.45 * (r2 / (r2 + 0.09));
+      vec3 lProj = L - N * ndl;
+      vec3 vProj = V - N * ndv;
+      float cosPhi = dot(lProj, vProj) * inversesqrt(max(dot(lProj, lProj) * dot(vProj, vProj), 0.0001));
+      float sinAlpha = sqrt(max(0.0, 1.0 - min(ndl, ndv) * min(ndl, ndv)));
+      float tanBeta = sqrt(max(0.0, 1.0 - max(ndl, ndv) * max(ndl, ndv))) / max(max(ndl, ndv), 0.001);
+      return ndl * (A + B * max(0.0, cosPhi) * sinAlpha * tanBeta);
+    }
+
     vec3 acesToneMap(vec3 x) {
       return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
     }
@@ -157,87 +180,113 @@
       vec3 albedo = pow(max(colSrgb, vec3(0.0001)), vec3(2.2));
       float depth = texture2D(uDepth, uv).r;
 
-      // Reconstruct 3D surface point inside room (brighter depth = closer to camera)
-      float distF = mix(3.6, 0.85, depth);
+      // 3D surface point from inverse-depth map
+      float distF = depthToDist(depth);
       vec3 posF = rd * distF;
 
-      // Proper spherical tangent-space to world-space normal decoding
-      vec3 N0 = -rd;
-      vec3 upRef = abs(N0.y) > 0.99 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
-      vec3 T = normalize(cross(upRef, N0));
-      vec3 B = cross(N0, T);
-      vec3 nTex = texture2D(uNormal, uv).rgb * 2.0 - 1.0;
-      nTex.xy *= 1.55;
-      vec3 worldN = normalize(T * nTex.x + B * nTex.y + N0 * max(0.08, nTex.z));
+      // Verified cylindrical-view normal decoding (+R = left, +G = world up, +B = horizontal inward)
+      float lon = atan(rd.x, -rd.z);
+      vec3 horizIn = vec3(-sin(lon), 0.0, cos(lon));
+      vec3 horizLeft = vec3(-cos(lon), 0.0, -sin(lon));
+      vec3 worldUp = vec3(0.0, 1.0, 0.0);
 
-      // Deepen ambient when orbital light is active for dramatic, high-contrast shadows
-      vec3 linearCol = albedo * mix(1.05, 0.22, uMouseActive);
+      vec3 nTex = texture2D(uNormal, uv).rgb * 2.0 - 1.0;
+      vec3 worldN = normalize(horizLeft * nTex.x + worldUp * nTex.y + horizIn * nTex.z);
+
+      // Subtle 4-tap depth cavity AO so corners, folds, and under-furniture hold realistic shadow depth
+      vec2 texel = vec2(1.0 / 2816.0, 1.0 / 1408.0) * 3.0;
+      float dAvg = 0.25 * (
+        texture2D(uDepth, uv + vec2(texel.x, 0.0)).r +
+        texture2D(uDepth, uv - vec2(texel.x, 0.0)).r +
+        texture2D(uDepth, uv + vec2(0.0, texel.y)).r +
+        texture2D(uDepth, uv - vec2(0.0, texel.y)).r
+      );
+      float cavityAO = clamp(1.0 - max(0.0, dAvg - depth) * 7.5, 0.52, 1.0);
+
+      // Ambient drops cleanly when orbital light is active
+      vec3 linearCol = albedo * mix(1.02, 0.20, uMouseActive) * cavityAO;
+
+      float orbCoreMask = 0.0;
+      float orbHaloMask = 0.0;
 
       if (uMouseActive > 0.005) {
         vec3 rdMouse = ndcToRay(uMouse);
         vec2 uvMouse = rayToUv(rdMouse);
         float depthMouse = texture2D(uDepth, uvMouse).r;
 
-        // True 3D floating orbital point-light hovering in front of the hovered surface
-        float distSurfaceM = mix(3.6, 0.85, depthMouse);
-        float distOrb = max(0.45, distSurfaceM - 0.42);
+        // 3D floating orbital point-light hovering in front of the hovered surface
+        float distSurfaceM = depthToDist(depthMouse);
+        float distOrb = max(0.38, distSurfaceM - 0.34);
         vec3 posOrb = rdMouse * distOrb;
 
-        // Omnidirectional 3D vector from surface point to floating orb (NOT a camera spotlight)
+        // Omnidirectional 3D vector from surface to floating orb
         vec3 toOrb = posOrb - posF;
         float d = length(toOrb);
         vec3 L = toOrb / max(d, 0.0001);
         vec3 V = -rd;
 
-        // Localized inverse-square orbital falloff
-        float atten = 1.0 / (1.0 + 2.4 * d * d + 5.0 * d * d * d * d);
+        // Smooth physical inverse-square falloff
+        float atten = 1.0 / (1.0 + 1.9 * d * d + 1.7 * d * d * d * d);
 
-        // 8-step depth-map raymarched exaggerated directional shadows
+        // 24-step jittered soft-penumbra raymarched shadows (continuous shadows, zero ghost copies)
         float shadow = 1.0;
-        if (d > 0.05 && d < 2.4) {
-          float occ = 0.0;
-          for (int i = 1; i <= 8; i++) {
-            float t = float(i) / 9.0;
-            vec3 p = mix(posF, posOrb, t);
-            float rSample = length(p);
-            vec2 uvS = rayToUv(p / max(rSample, 0.0001));
-            float dSurf = mix(3.6, 0.85, texture2D(uDepth, uvS).r);
-            float pen = (rSample - dSurf) - 0.04;
-            if (pen > 0.0) {
-              occ += clamp(pen * 4.2, 0.0, 1.0);
+        if (d > 0.04 && d < 3.2) {
+          float jitter = ign(gl_FragCoord.xy);
+          float vis = 1.0;
+          for (int i = 0; i < 24; i++) {
+            float t = (float(i) + jitter) / 24.0;
+            if (t > 0.05 && t < 0.94) {
+              vec3 p = mix(posF, posOrb, t);
+              float rSample = length(p);
+              vec2 uvS = rayToUv(p / max(rSample, 0.0001));
+              float dSurf = depthToDist(texture2D(uDepth, uvS).r);
+              float pen = rSample - dSurf;
+              float hit = smoothstep(0.025, 0.14, pen) * (1.0 - smoothstep(0.50, 0.95, pen));
+              vis *= (1.0 - hit * 0.30);
             }
           }
-          shadow = clamp(1.0 - occ * 0.62, 0.03, 1.0);
+          shadow = clamp(vis, 0.04, 1.0);
         }
 
-        // Exaggerated normal-mapped diffuse + grazing self-shadowing
+        // Rough matte Oren-Nayar diffuse (no plastic specular!) + gentle cloth/velvet micro-sheen
         float rawNdl = dot(worldN, L);
-        float ndl = max(rawNdl, 0.0);
-        float selfShadow = smoothstep(-0.04, 0.38, rawNdl);
+        float diffuse = orenNayar(worldN, L, V, 0.88);
+        float selfShadow = smoothstep(-0.08, 0.28, rawNdl);
         float finalShadow = shadow * mix(0.22, 1.0, selfShadow);
 
-        // Crisp Blinn-Phong specular & silhouette rim from high-res normal map
-        vec3 H = normalize(L + V);
-        float spec = pow(max(dot(worldN, H), 0.0), 28.0) * 0.58 * ndl;
-        float rim = pow(1.0 - max(dot(worldN, V), 0.0), 3.0) * ndl * 0.32;
+        float ndv = max(dot(worldN, V), 0.0);
+        float fabricSheen = pow(1.0 - ndv, 3.2) * max(rawNdl, 0.0) * 0.10;
 
-        vec3 orbColor = vec3(0.58, 1.0, 0.05);
-        vec3 direct = (albedo * orbColor * (ndl * 2.8 + rim) + orbColor * spec) * atten * finalShadow;
-        linearCol += direct * uMouseActive;
+        vec3 orbColor = vec3(0.48, 1.0, 0.10);
+        vec3 direct = albedo * orbColor * (diffuse * 2.55 + fabricSheen) * atten * finalShadow;
 
-        // Visible depth-occluded floating green 3D orb sphere
+        // Real-time Indirect Global Illumination (GI) bounce wrapping softly around walls, ceiling, floor & cloth
+        float giAtten = 1.0 / (1.0 + 0.36 * d * d);
+        float wrapNdl = max(0.0, (rawNdl + 0.78) / 1.78);
+        vec3 hemiTint = mix(vec3(0.16, 0.34, 0.06), vec3(0.09, 0.22, 0.09), worldN.y * 0.5 + 0.5);
+        vec3 giBounce = albedo * (orbColor * wrapNdl * 0.44 + hemiTint * 0.28) * giAtten * cavityAO;
+
+        linearCol += (direct + giBounce) * uMouseActive;
+
+        // Smaller depth-occluded floating 3D orb sphere
         float tClosest = dot(posOrb, rd);
         if (tClosest > 0.0 && tClosest < distF + 0.04) {
           vec3 closestPt = rd * tClosest;
           float distToOrb = length(closestPt - posOrb);
-          float core = exp(-distToOrb * distToOrb * 540.0);
-          float halo = exp(-distToOrb * distToOrb * 44.0) * 0.36;
-          linearCol += (vec3(0.92, 1.0, 0.72) * core * 1.9 + orbColor * halo) * uMouseActive;
+          orbCoreMask = exp(-distToOrb * distToOrb * 1750.0) * uMouseActive;
+          orbHaloMask = exp(-distToOrb * distToOrb * 160.0) * 0.32 * uMouseActive;
         }
       }
 
+      // Tone-map room first, then blend luminous green orb so its center stays rich green (never pure white)
       vec3 mapped = acesToneMap(linearCol);
       vec3 finalSrgb = pow(mapped, vec3(1.0 / 2.2));
+
+      vec3 orbHaloCol = vec3(0.32, 0.92, 0.10);
+      vec3 orbCoreCol = vec3(0.60, 1.0, 0.24);
+      finalSrgb = clamp(finalSrgb + orbHaloCol * orbHaloMask, 0.0, 1.0);
+      finalSrgb = mix(finalSrgb, orbCoreCol, clamp(orbCoreMask * 0.92, 0.0, 0.92));
+
       gl_FragColor = vec4(finalSrgb, 1.0);
     }
   `;
@@ -318,7 +367,6 @@
         velPitch *= 0.88;
       }
 
-      // Smoothly glide the floating 3D orbital light toward the cursor
       orbNdcX += (mouseNdcX - orbNdcX) * 0.24;
       orbNdcY += (mouseNdcY - orbNdcY) * 0.24;
       orbActive += (targetOrbActive - orbActive) * 0.14;
