@@ -1,4 +1,4 @@
-// KOKO OS — True 360° Spherical WebGL Room + Matte/Fabric Oren-Nayar GI + 24-Step Jittered Shadows + Small Green-Core Orbital Light + Gyro + VR
+// KOKO OS — True 360° Spherical WebGL Room + Matte/Fabric Oren-Nayar GI + 24-Step Jittered Shadows + Focused Green-Core Orbital Light + Gyro + VR
 (function () {
   const DATA = window.KOKO_DATA;
   const OS = window.KokoOS;
@@ -203,8 +203,8 @@
       );
       float cavityAO = clamp(1.0 - max(0.0, dAvg - depth) * 7.5, 0.52, 1.0);
 
-      // Ambient drops cleanly when orbital light is active
-      vec3 linearCol = albedo * mix(1.02, 0.20, uMouseActive) * cavityAO;
+      // Balanced room ambient so the focused green orb illuminates only a localized pocket
+      vec3 linearCol = albedo * mix(1.02, 0.24, uMouseActive) * cavityAO;
 
       float orbCoreMask = 0.0;
       float orbHaloMask = 0.0;
@@ -214,9 +214,9 @@
         vec2 uvMouse = rayToUv(rdMouse);
         float depthMouse = texture2D(uDepth, uvMouse).r;
 
-        // 3D floating orbital point-light hovering in front of the hovered surface
+        // 3D floating orbital point-light hovering closer to the hovered surface for tight illumination
         float distSurfaceM = depthToDist(depthMouse);
-        float distOrb = max(0.38, distSurfaceM - 0.34);
+        float distOrb = max(0.36, distSurfaceM - 0.28);
         vec3 posOrb = rdMouse * distOrb;
 
         // Omnidirectional 3D vector from surface to floating orb
@@ -225,12 +225,12 @@
         vec3 L = toOrb / max(d, 0.0001);
         vec3 V = -rd;
 
-        // Smooth physical inverse-square falloff
-        float atten = 1.0 / (1.0 + 1.9 * d * d + 1.7 * d * d * d * d);
+        // Tighter, more localized inverse-square falloff (does not flood the whole zone)
+        float atten = 1.0 / (1.0 + 4.4 * d * d + 7.2 * d * d * d * d);
 
         // 24-step jittered soft-penumbra raymarched shadows (continuous shadows, zero ghost copies)
         float shadow = 1.0;
-        if (d > 0.04 && d < 3.2) {
+        if (d > 0.04 && d < 2.2) {
           float jitter = ign(gl_FragCoord.xy);
           float vis = 1.0;
           for (int i = 0; i < 24; i++) {
@@ -242,29 +242,29 @@
               float dSurf = depthToDist(texture2D(uDepth, uvS).r);
               float pen = rSample - dSurf;
               float hit = smoothstep(0.025, 0.14, pen) * (1.0 - smoothstep(0.50, 0.95, pen));
-              vis *= (1.0 - hit * 0.30);
+              vis *= (1.0 - hit * 0.32);
             }
           }
           shadow = clamp(vis, 0.04, 1.0);
         }
 
-        // Rough matte Oren-Nayar diffuse (no plastic specular!) + gentle cloth/velvet micro-sheen
+        // Rough matte Oren-Nayar diffuse (no plastic specular) + subtle cloth micro-sheen
         float rawNdl = dot(worldN, L);
         float diffuse = orenNayar(worldN, L, V, 0.88);
         float selfShadow = smoothstep(-0.08, 0.28, rawNdl);
-        float finalShadow = shadow * mix(0.22, 1.0, selfShadow);
+        float finalShadow = shadow * mix(0.20, 1.0, selfShadow);
 
         float ndv = max(dot(worldN, V), 0.0);
-        float fabricSheen = pow(1.0 - ndv, 3.2) * max(rawNdl, 0.0) * 0.10;
+        float fabricSheen = pow(1.0 - ndv, 3.2) * max(rawNdl, 0.0) * 0.08;
 
-        vec3 orbColor = vec3(0.48, 1.0, 0.10);
-        vec3 direct = albedo * orbColor * (diffuse * 2.55 + fabricSheen) * atten * finalShadow;
+        vec3 orbColor = vec3(0.46, 1.0, 0.10);
+        vec3 direct = albedo * orbColor * (diffuse * 1.72 + fabricSheen) * atten * finalShadow;
 
-        // Real-time Indirect Global Illumination (GI) bounce wrapping softly around walls, ceiling, floor & cloth
-        float giAtten = 1.0 / (1.0 + 0.36 * d * d);
-        float wrapNdl = max(0.0, (rawNdl + 0.78) / 1.78);
-        vec3 hemiTint = mix(vec3(0.16, 0.34, 0.06), vec3(0.09, 0.22, 0.09), worldN.y * 0.5 + 0.5);
-        vec3 giBounce = albedo * (orbColor * wrapNdl * 0.44 + hemiTint * 0.28) * giAtten * cavityAO;
+        // Subtle localized GI bounce (keeps light intimate and focused around the orb)
+        float giAtten = 1.0 / (1.0 + 1.25 * d * d);
+        float wrapNdl = max(0.0, (rawNdl + 0.72) / 1.72);
+        vec3 hemiTint = mix(vec3(0.14, 0.30, 0.05), vec3(0.08, 0.18, 0.08), worldN.y * 0.5 + 0.5);
+        vec3 giBounce = albedo * (orbColor * wrapNdl * 0.24 + hemiTint * 0.14) * giAtten * cavityAO;
 
         linearCol += (direct + giBounce) * uMouseActive;
 
@@ -273,8 +273,8 @@
         if (tClosest > 0.0 && tClosest < distF + 0.04) {
           vec3 closestPt = rd * tClosest;
           float distToOrb = length(closestPt - posOrb);
-          orbCoreMask = exp(-distToOrb * distToOrb * 1750.0) * uMouseActive;
-          orbHaloMask = exp(-distToOrb * distToOrb * 160.0) * 0.32 * uMouseActive;
+          orbCoreMask = exp(-distToOrb * distToOrb * 1850.0) * uMouseActive;
+          orbHaloMask = exp(-distToOrb * distToOrb * 190.0) * 0.26 * uMouseActive;
         }
       }
 
@@ -282,10 +282,10 @@
       vec3 mapped = acesToneMap(linearCol);
       vec3 finalSrgb = pow(mapped, vec3(1.0 / 2.2));
 
-      vec3 orbHaloCol = vec3(0.32, 0.92, 0.10);
-      vec3 orbCoreCol = vec3(0.60, 1.0, 0.24);
+      vec3 orbHaloCol = vec3(0.30, 0.90, 0.10);
+      vec3 orbCoreCol = vec3(0.56, 1.0, 0.22);
       finalSrgb = clamp(finalSrgb + orbHaloCol * orbHaloMask, 0.0, 1.0);
-      finalSrgb = mix(finalSrgb, orbCoreCol, clamp(orbCoreMask * 0.92, 0.0, 0.92));
+      finalSrgb = mix(finalSrgb, orbCoreCol, clamp(orbCoreMask * 0.90, 0.0, 0.90));
 
       gl_FragColor = vec4(finalSrgb, 1.0);
     }
