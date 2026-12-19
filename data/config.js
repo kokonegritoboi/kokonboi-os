@@ -1,8 +1,8 @@
 window.KOKO_DATA = {
   assets: {
-    roomColor: "assets/room/color.jpg",
-    roomNormal: "assets/room/normal.jpg",
-    roomDepth: "assets/room/depth.jpg"
+    roomColor: "assets/room/color.jpg?v=2",
+    roomNormal: "assets/room/normal.jpg?v=2",
+    roomDepth: "assets/room/depth.jpg?v=2"
   },
   initialCamera: {
     yawTargetU: 0.435, // Apunta al escritorio / monitor
