@@ -24,7 +24,7 @@
     if (target === "room") {
       roomView.classList.remove("hidden");
       osView.classList.add("hidden");
-      modePill.textContent = "360° SPHERE // 60FPS";
+      modePill.textContent = "360° SPHERE // ORB-LIGHT";
       toggleBtn.textContent = "IR A PC (KOKO OS)";
     } else {
       osView.classList.remove("hidden");
@@ -214,18 +214,42 @@
     });
   });
 
-  // ===== macOS Magnification Dock =====
+  // ===== True macOS Growing Dock (real layout resize, constant gap, zero overlap) =====
   const dock = document.getElementById("dock");
   const dockItems = Array.from(dock.querySelectorAll(".dock-item"));
+  const BASE_SIZE = 42;
+  const MAX_ADD = 20;
+  const MAG_RADIUS = 120;
+
+  function applyDockSizes(pointerX, smooth) {
+    dockItems.forEach(item => {
+      const icon = item.querySelector(".dock-icon");
+      let sz = BASE_SIZE;
+      if (pointerX !== null && window.innerWidth > 640) {
+        const r = item.getBoundingClientRect();
+        const dist = Math.abs(pointerX - (r.left + r.width / 2));
+        if (dist < MAG_RADIUS) {
+          const inf = 0.5 * (1 + Math.cos(Math.PI * (dist / MAG_RADIUS)));
+          sz = BASE_SIZE + inf * MAX_ADD;
+        }
+      } else if (window.innerWidth <= 640) {
+        sz = 36;
+      }
+      const trans = smooth ? "width 0.18s ease-out, height 0.18s ease-out" : "none";
+      item.style.transition = trans;
+      icon.style.transition = trans;
+      item.style.width = `${sz.toFixed(1)}px`;
+      item.style.height = `${sz.toFixed(1)}px`;
+      icon.style.width = `${sz.toFixed(1)}px`;
+      icon.style.height = `${sz.toFixed(1)}px`;
+    });
+  }
+
   dock.addEventListener("pointermove", e => {
     if (window.innerWidth <= 640) return;
-    dockItems.forEach(item => {
-      const r = item.getBoundingClientRect();
-      const inf = Math.max(0, 1 - Math.abs(e.clientX - (r.left + r.width / 2)) / 125);
-      item.style.transform = `translateY(${-inf * 9}px) scale(${1 + inf * 0.42})`;
-    });
+    applyDockSizes(e.clientX, false);
   });
-  dock.addEventListener("pointerleave", () => dockItems.forEach(i => { i.style.transform = "translateY(0) scale(1)"; }));
+  dock.addEventListener("pointerleave", () => applyDockSizes(null, true));
 
   // ===== Window Manager =====
   const windowsLayer = document.getElementById("windows-layer");
