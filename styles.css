@@ -49,7 +49,8 @@ html, body {
 .view.hidden { opacity: 0; pointer-events: none; visibility: hidden; }
 
 /* ===== VIEW 1: TRUE 360° SPHERICAL 3D ROOM ===== */
-#room-view { background: #090b0a; cursor: crosshair; user-select: none; }
+#room-view { background: #090b0a; cursor: grab; user-select: none; }
+#room-view:active { cursor: grabbing; }
 #room-gl { width: 100%; height: 100%; display: block; touch-action: none; }
 .hotspots-layer { position: absolute; inset: 0; pointer-events: none; z-index: 20; overflow: hidden; }
 .hotspot {
@@ -78,53 +79,12 @@ html, body {
   font-family: var(--mono); font-size: 9.5px; pointer-events: none;
 }
 
-/* Corner Precision Drag Trackpad */
-.room-pad {
-  position: absolute; left: 14px; bottom: 90px; z-index: 35;
-  width: 168px; background: rgba(10, 12, 11, 0.88);
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-  border: 1.5px solid var(--lime); box-shadow: 0 8px 24px rgba(0,0,0,0.45);
-  font-family: var(--mono); user-select: none;
-}
-.pad-head {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 4px 7px; font-size: 9px; font-weight: 700; color: var(--lime);
-  border-bottom: 1px solid rgba(198,255,0,0.3);
-}
-.pad-reset {
-  background: transparent; color: var(--bg); border: 1px solid rgba(198,255,0,0.45);
-  font-family: var(--mono); font-size: 8px; padding: 1px 5px; cursor: pointer;
-}
-.pad-reset:hover { background: var(--lime); color: var(--ink); }
-.pad-surface {
-  position: relative; width: 100%; height: 92px; cursor: grab; touch-action: none;
-  background-image:
-    linear-gradient(rgba(198,255,0,0.08) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(198,255,0,0.08) 1px, transparent 1px);
-  background-size: 16px 16px;
-  overflow: hidden;
-}
-.pad-surface:active { cursor: grabbing; background-color: rgba(198,255,0,0.06); }
-.pad-cross-h {
-  position: absolute; left: 0; right: 0; top: 50%; height: 1px;
-  background: rgba(198,255,0,0.22); pointer-events: none;
-}
-.pad-cross-v {
-  position: absolute; top: 0; bottom: 0; left: 50%; width: 1px;
-  background: rgba(198,255,0,0.22); pointer-events: none;
-}
-.pad-dot {
-  position: absolute; left: 50%; top: 50%; width: 11px; height: 11px;
-  border-radius: 50%; background: var(--lime);
-  box-shadow: 0 0 12px rgba(198,255,0,0.9);
-  transform: translate(-50%, -50%); pointer-events: none;
-  transition: left 0.16s ease-out, top 0.16s ease-out;
-}
-.pad-surface.dragging .pad-dot { transition: none; }
-.pad-hint {
-  position: absolute; bottom: 5px; left: 0; right: 0; text-align: center;
-  font-size: 8px; letter-spacing: 0.14em; color: rgba(236,238,233,0.52);
-  pointer-events: none;
+.room-hud-bottom {
+  position: absolute; left: 14px; bottom: 86px; z-index: 25;
+  background: rgba(10, 12, 11, 0.84); color: var(--bg);
+  border: 1px solid rgba(198,255,0,0.45); padding: 5px 9px;
+  font-family: var(--mono); font-size: 9.5px; pointer-events: none;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
 }
 
 .vr-overlay {
@@ -143,7 +103,7 @@ html, body {
 }
 .vr-reticle.left { left: 25%; }
 .vr-reticle.right { left: 75%; }
-body.vr-mode .dock-wrap, body.vr-mode .room-pad, body.vr-mode .room-angles { opacity: 0.25; }
+body.vr-mode .dock-wrap, body.vr-mode .room-hud-bottom, body.vr-mode .room-angles { opacity: 0.25; }
 
 /* ===== VIEW 2: KOKO OS (60fps) ===== */
 #os-view { background: var(--bg); }
@@ -288,7 +248,6 @@ body.vr-mode .dock-wrap, body.vr-mode .room-pad, body.vr-mode .room-angles { opa
   .win { width: calc(100vw - 20px) !important; left: 10px !important; top: 10px !important; max-height: calc(100% - 92px); }
   .dock { gap: 6px; padding: 6px 9px 8px; min-height: 50px; }
   .dock-item, .dock-icon { width: 36px; height: 36px; }
-  .room-pad { width: 132px; bottom: 78px; left: 10px; }
-  .pad-surface { height: 74px; }
+  .room-hud-bottom { bottom: 72px; left: 10px; font-size: 8.5px; }
   .hotspot { font-size: 8.5px; padding: 3px 6px; }
 }
