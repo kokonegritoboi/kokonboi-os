@@ -1,4 +1,4 @@
-// KOKO OS — True 360° Spherical WebGL Room + Depth/Normal Green Orb Cursor Light + Corner Precision Pad + Gyro + VR
+// KOKO OS — True 360° Spherical WebGL Room + 3D Floating Green Orbital Point-Light + Raymarched Depth Shadows + Gyro + VR
 (function () {
   const DATA = window.KOKO_DATA;
   const OS = window.KokoOS;
@@ -10,9 +10,6 @@
   const gyroBtn = document.getElementById("gyro-btn");
   const vrBtn = document.getElementById("vr-btn");
   const vrOverlay = document.getElementById("vr-overlay");
-  const padSurface = document.getElementById("pad-surface");
-  const padDot = document.getElementById("pad-dot");
-  const padReset = document.getElementById("pad-reset");
 
   const PI = Math.PI;
   const TWO_PI = Math.PI * 2;
@@ -25,8 +22,9 @@
   let dragging = false, lastX = 0, lastY = 0;
   let vrMode = false, gyroEnabled = false, gyroBaseAlpha = null;
 
-  // Localized green orb light tracking cursor in NDC (-1..1)
+  // 3D floating green orbital light tracking cursor in NDC (-1..1)
   let mouseNdcX = 0, mouseNdcY = 0;
+  let orbNdcX = 0, orbNdcY = 0;
   let targetOrbActive = 0, orbActive = 0;
 
   function runHotspotAction(action) {
@@ -57,71 +55,49 @@
     return { ...h, dir: uvToDir(h.u, h.v), el: btn };
   });
 
-  // Track cursor for green orb light across room viewport (does NOT rotate camera)
-  roomView.addEventListener("pointermove", e => {
-    if (OS.getCurrentView() !== "room") return;
-    if (e.target.closest("#room-pad")) {
-      targetOrbActive = 0;
-      return;
-    }
+  function updateCursorNdc(e) {
     const r = glCanvas.getBoundingClientRect();
     mouseNdcX = ((e.clientX - r.left) / r.width) * 2 - 1;
     mouseNdcY = 1 - ((e.clientY - r.top) / r.height) * 2;
     targetOrbActive = 1;
-  });
-  roomView.addEventListener("pointerleave", () => { targetOrbActive = 0; });
+  }
 
-  // Dedicated Corner Trackpad Drag (slower, smoother precision camera)
-  let padStartX = 0, padStartY = 0;
-  padSurface.addEventListener("pointerdown", e => {
-    e.stopPropagation();
+  // Direct mouse drag on 360° viewport (slower, smoother precision movement)
+  roomView.addEventListener("pointerdown", e => {
+    if (OS.getCurrentView() !== "room") return;
+    if (e.target.closest(".hotspot")) return;
     dragging = true;
     lastX = e.clientX;
     lastY = e.clientY;
-    padStartX = e.clientX;
-    padStartY = e.clientY;
     velYaw = 0;
     velPitch = 0;
-    padSurface.classList.add("dragging");
-    padSurface.setPointerCapture(e.pointerId);
+    updateCursorNdc(e);
+    roomView.setPointerCapture(e.pointerId);
   });
-  padSurface.addEventListener("pointermove", e => {
-    if (!dragging || OS.getCurrentView() !== "room") return;
-    e.stopPropagation();
+
+  roomView.addEventListener("pointermove", e => {
+    if (OS.getCurrentView() !== "room") return;
+    updateCursorNdc(e);
+    if (!dragging) return;
     const dx = e.clientX - lastX;
     const dy = e.clientY - lastY;
     lastX = e.clientX;
     lastY = e.clientY;
 
-    // Slower precision sensitivity (~2.5x gentler)
-    const sens = (fovDeg / 75) * 0.0018;
+    // Slower precision sensitivity for accurate 360° camera control
+    const sens = (fovDeg / 75) * 0.0020;
     velYaw = -dx * sens;
     velPitch = dy * sens;
     yaw += velYaw;
     pitch = Math.max(-1.28, Math.min(1.28, pitch + velPitch));
-
-    // Visual crosshair feedback inside the small pad
-    const offX = Math.max(-38, Math.min(38, (e.clientX - padStartX) * 0.6));
-    const offY = Math.max(-30, Math.min(30, (e.clientY - padStartY) * 0.6));
-    padDot.style.left = `calc(50% + ${offX}px)`;
-    padDot.style.top = `calc(50% + ${offY}px)`;
   });
-  const endPadDrag = () => {
-    dragging = false;
-    padSurface.classList.remove("dragging");
-    padDot.style.left = "50%";
-    padDot.style.top = "50%";
-  };
-  padSurface.addEventListener("pointerup", endPadDrag);
-  padSurface.addEventListener("pointercancel", endPadDrag);
 
-  padReset.addEventListener("click", e => {
-    e.stopPropagation();
-    yaw = baseYaw;
-    pitch = DATA.initialCamera.pitch;
-    fovDeg = DATA.initialCamera.fovDeg;
-    velYaw = 0;
-    velPitch = 0;
+  const endDrag = () => { dragging = false; };
+  roomView.addEventListener("pointerup", endDrag);
+  roomView.addEventListener("pointercancel", endDrag);
+  roomView.addEventListener("pointerleave", () => {
+    dragging = false;
+    targetOrbActive = 0;
   });
 
   // Scroll wheel zoom (FOV)
@@ -130,7 +106,7 @@
     fovDeg = Math.max(42, Math.min(102, fovDeg + e.deltaY * 0.032));
   }, { passive: false });
 
-  // WebGL Spherical Ray Projection + Localized Green Orb Light (Depth + Normal maps)
+  // WebGL Spherical Ray Projection + 3D Floating Green Orbital Point-Light + 8-Step Depth Raymarched Shadows
   const vsSrc = `
     attribute vec2 aPos;
     varying vec2 vNdc;
@@ -139,6 +115,7 @@
       gl_Position = vec4(aPos, 0.0, 1.0);
     }
   `;
+
   const fsSrc = `
     precision highp float;
     varying vec2 vNdc;
@@ -168,59 +145,100 @@
       return vec2(lon / TWO_PI + 0.5, 0.5 - lat / PI);
     }
 
+    vec3 acesToneMap(vec3 x) {
+      return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    }
+
     void main() {
       vec3 rd = ndcToRay(vNdc);
       vec2 uv = rayToUv(rd);
 
-      vec3 col = texture2D(uColor, uv).rgb;
+      vec3 colSrgb = texture2D(uColor, uv).rgb;
+      vec3 albedo = pow(max(colSrgb, vec3(0.0001)), vec3(2.2));
       float depth = texture2D(uDepth, uv).r;
-      vec3 nMap = texture2D(uNormal, uv).rgb * 2.0 - 1.0;
 
-      // Subtle base darkening so the green orb light stands out cleanly without washing out the room
-      vec3 litCol = col * 0.88;
+      // Reconstruct 3D surface point inside room (brighter depth = closer to camera)
+      float distF = mix(3.6, 0.85, depth);
+      vec3 posF = rd * distF;
+
+      // Proper spherical tangent-space to world-space normal decoding
+      vec3 N0 = -rd;
+      vec3 upRef = abs(N0.y) > 0.99 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+      vec3 T = normalize(cross(upRef, N0));
+      vec3 B = cross(N0, T);
+      vec3 nTex = texture2D(uNormal, uv).rgb * 2.0 - 1.0;
+      nTex.xy *= 1.55;
+      vec3 worldN = normalize(T * nTex.x + B * nTex.y + N0 * max(0.08, nTex.z));
+
+      // Deepen ambient when orbital light is active for dramatic, high-contrast shadows
+      vec3 linearCol = albedo * mix(1.05, 0.22, uMouseActive);
 
       if (uMouseActive > 0.005) {
         vec3 rdMouse = ndcToRay(uMouse);
         vec2 uvMouse = rayToUv(rdMouse);
         float depthMouse = texture2D(uDepth, uvMouse).r;
 
-        // Approximate 3D positions along rays using depth map (brighter = closer)
-        float distF = mix(3.4, 0.9, depth);
-        float distM = mix(3.4, 0.9, depthMouse);
-        vec3 posF = rd * distF;
-        vec3 posM = rdMouse * distM;
+        // True 3D floating orbital point-light hovering in front of the hovered surface
+        float distSurfaceM = mix(3.6, 0.85, depthMouse);
+        float distOrb = max(0.45, distSurfaceM - 0.42);
+        vec3 posOrb = rdMouse * distOrb;
 
-        vec3 toLight = posM - posF;
-        float distSq = dot(toLight, toLight);
-        vec3 lightDir = normalize(toLight + vec3(0.0001));
+        // Omnidirectional 3D vector from surface point to floating orb (NOT a camera spotlight)
+        vec3 toOrb = posOrb - posF;
+        float d = length(toOrb);
+        vec3 L = toOrb / max(d, 0.0001);
+        vec3 V = -rd;
 
-        // Combine normal map relief with inward-facing direction toward camera
-        vec3 viewDir = -rd;
-        vec3 surfN = normalize(mix(viewDir, normalize(nMap), 0.72));
-        float ndl = max(dot(surfN, lightDir), 0.0);
+        // Localized inverse-square orbital falloff
+        float atten = 1.0 / (1.0 + 2.4 * d * d + 5.0 * d * d * d * d);
 
-        // Tight localized point-light orb attenuation (lights only a small spot around cursor)
-        float orbFalloff = exp(-distSq * 10.5);
+        // 8-step depth-map raymarched exaggerated directional shadows
+        float shadow = 1.0;
+        if (d > 0.05 && d < 2.4) {
+          float occ = 0.0;
+          for (int i = 1; i <= 8; i++) {
+            float t = float(i) / 9.0;
+            vec3 p = mix(posF, posOrb, t);
+            float rSample = length(p);
+            vec2 uvS = rayToUv(p / max(rSample, 0.0001));
+            float dSurf = mix(3.6, 0.85, texture2D(uDepth, uvS).r);
+            float pen = (rSample - dSurf) - 0.04;
+            if (pen > 0.0) {
+              occ += clamp(pen * 4.2, 0.0, 1.0);
+            }
+          }
+          shadow = clamp(1.0 - occ * 0.62, 0.03, 1.0);
+        }
 
-        // Small bright specular glint from the normal map
-        vec3 halfV = normalize(lightDir + viewDir);
-        float spec = pow(max(dot(surfN, halfV), 0.0), 18.0) * 0.45;
+        // Exaggerated normal-mapped diffuse + grazing self-shadowing
+        float rawNdl = dot(worldN, L);
+        float ndl = max(rawNdl, 0.0);
+        float selfShadow = smoothstep(-0.04, 0.38, rawNdl);
+        float finalShadow = shadow * mix(0.22, 1.0, selfShadow);
 
-        // Tiny glowing green orb core directly at cursor impact
-        float cosAng = max(dot(rd, rdMouse), 0.0);
-        float angSq = max(0.0, 1.0 - cosAng);
-        float orbCore = exp(-angSq * 1400.0) * 0.65;
+        // Crisp Blinn-Phong specular & silhouette rim from high-res normal map
+        vec3 H = normalize(L + V);
+        float spec = pow(max(dot(worldN, H), 0.0), 28.0) * 0.58 * ndl;
+        float rim = pow(1.0 - max(dot(worldN, V), 0.0), 3.0) * ndl * 0.32;
 
-        vec3 greenOrb = vec3(0.76, 1.0, 0.08);
-        vec3 glow = greenOrb * (orbFalloff * (0.28 + ndl * 0.95 + spec) * 0.85 + orbCore * 0.42);
+        vec3 orbColor = vec3(0.58, 1.0, 0.05);
+        vec3 direct = (albedo * orbColor * (ndl * 2.8 + rim) + orbColor * spec) * atten * finalShadow;
+        linearCol += direct * uMouseActive;
 
-        // Additive localized illumination onto the room texture
-        litCol += (col * glow * 1.15 + glow * 0.18) * uMouseActive;
+        // Visible depth-occluded floating green 3D orb sphere
+        float tClosest = dot(posOrb, rd);
+        if (tClosest > 0.0 && tClosest < distF + 0.04) {
+          vec3 closestPt = rd * tClosest;
+          float distToOrb = length(closestPt - posOrb);
+          float core = exp(-distToOrb * distToOrb * 540.0);
+          float halo = exp(-distToOrb * distToOrb * 44.0) * 0.36;
+          linearCol += (vec3(0.92, 1.0, 0.72) * core * 1.9 + orbColor * halo) * uMouseActive;
+        }
       }
 
-      // Crisp natural contrast
-      litCol = clamp((litCol - 0.5) * 1.04 + 0.5, 0.0, 1.0);
-      gl_FragColor = vec4(litCol, 1.0);
+      vec3 mapped = acesToneMap(linearCol);
+      vec3 finalSrgb = pow(mapped, vec3(1.0 / 2.2));
+      gl_FragColor = vec4(finalSrgb, 1.0);
     }
   `;
 
@@ -228,6 +246,9 @@
     const s = gl.createShader(type);
     gl.shaderSource(s, src);
     gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      console.error("Shader compile error:", gl.getShaderInfoLog(s));
+    }
     return s;
   }
 
@@ -293,11 +314,13 @@
       if (!dragging) {
         yaw += velYaw;
         pitch = Math.max(-1.28, Math.min(1.28, pitch + velPitch));
-        velYaw *= 0.86;
-        velPitch *= 0.86;
+        velYaw *= 0.88;
+        velPitch *= 0.88;
       }
 
-      // Smooth fade for the green orb light
+      // Smoothly glide the floating 3D orbital light toward the cursor
+      orbNdcX += (mouseNdcX - orbNdcX) * 0.24;
+      orbNdcY += (mouseNdcY - orbNdcY) * 0.24;
       orbActive += (targetOrbActive - orbActive) * 0.14;
 
       const tanHalfFov = Math.tan((fovDeg * PI / 180) * 0.5);
@@ -305,7 +328,7 @@
         ? (glCanvas.width * 0.5) / Math.max(1, glCanvas.height)
         : glCanvas.width / Math.max(1, glCanvas.height);
 
-      gl.uniform2f(uMouseL, mouseNdcX, mouseNdcY);
+      gl.uniform2f(uMouseL, orbNdcX, orbNdcY);
       gl.uniform1f(uMouseActiveL, vrMode ? 0.0 : orbActive);
 
       if (vrMode) {
