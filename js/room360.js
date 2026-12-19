@@ -1,4 +1,4 @@
-// KOKO OS — True 360° Spherical WebGL Room + Mobile Gyroscope + Stereoscopic VR Mode
+// KOKO OS — True 360° Spherical WebGL Room + Depth/Normal Green Orb Cursor Light + Corner Precision Pad + Gyro + VR
 (function () {
   const DATA = window.KOKO_DATA;
   const OS = window.KokoOS;
@@ -10,6 +10,9 @@
   const gyroBtn = document.getElementById("gyro-btn");
   const vrBtn = document.getElementById("vr-btn");
   const vrOverlay = document.getElementById("vr-overlay");
+  const padSurface = document.getElementById("pad-surface");
+  const padDot = document.getElementById("pad-dot");
+  const padReset = document.getElementById("pad-reset");
 
   const PI = Math.PI;
   const TWO_PI = Math.PI * 2;
@@ -21,6 +24,10 @@
   let velYaw = 0, velPitch = 0;
   let dragging = false, lastX = 0, lastY = 0;
   let vrMode = false, gyroEnabled = false, gyroBaseAlpha = null;
+
+  // Localized green orb light tracking cursor in NDC (-1..1)
+  let mouseNdcX = 0, mouseNdcY = 0;
+  let targetOrbActive = 0, orbActive = 0;
 
   function runHotspotAction(action) {
     if (action === "os") OS.switchView("os");
@@ -50,34 +57,80 @@
     return { ...h, dir: uvToDir(h.u, h.v), el: btn };
   });
 
-  // Pointer drag (full 360° yaw + pitch + inertia)
-  roomView.addEventListener("pointerdown", e => {
-    if (e.target.closest(".hotspot")) return;
-    dragging = true; lastX = e.clientX; lastY = e.clientY;
-    velYaw = 0; velPitch = 0;
-    roomView.setPointerCapture(e.pointerId);
-  });
+  // Track cursor for green orb light across room viewport (does NOT rotate camera)
   roomView.addEventListener("pointermove", e => {
+    if (OS.getCurrentView() !== "room") return;
+    if (e.target.closest("#room-pad")) {
+      targetOrbActive = 0;
+      return;
+    }
+    const r = glCanvas.getBoundingClientRect();
+    mouseNdcX = ((e.clientX - r.left) / r.width) * 2 - 1;
+    mouseNdcY = 1 - ((e.clientY - r.top) / r.height) * 2;
+    targetOrbActive = 1;
+  });
+  roomView.addEventListener("pointerleave", () => { targetOrbActive = 0; });
+
+  // Dedicated Corner Trackpad Drag (slower, smoother precision camera)
+  let padStartX = 0, padStartY = 0;
+  padSurface.addEventListener("pointerdown", e => {
+    e.stopPropagation();
+    dragging = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    padStartX = e.clientX;
+    padStartY = e.clientY;
+    velYaw = 0;
+    velPitch = 0;
+    padSurface.classList.add("dragging");
+    padSurface.setPointerCapture(e.pointerId);
+  });
+  padSurface.addEventListener("pointermove", e => {
     if (!dragging || OS.getCurrentView() !== "room") return;
+    e.stopPropagation();
     const dx = e.clientX - lastX;
     const dy = e.clientY - lastY;
-    lastX = e.clientX; lastY = e.clientY;
-    const sens = (fovDeg / 75) * 0.0045;
+    lastX = e.clientX;
+    lastY = e.clientY;
+
+    // Slower precision sensitivity (~2.5x gentler)
+    const sens = (fovDeg / 75) * 0.0018;
     velYaw = -dx * sens;
     velPitch = dy * sens;
     yaw += velYaw;
-    pitch = Math.max(-1.32, Math.min(1.32, pitch + velPitch));
-  });
-  const endDrag = () => { dragging = false; };
-  roomView.addEventListener("pointerup", endDrag);
-  roomView.addEventListener("pointercancel", endDrag);
+    pitch = Math.max(-1.28, Math.min(1.28, pitch + velPitch));
 
+    // Visual crosshair feedback inside the small pad
+    const offX = Math.max(-38, Math.min(38, (e.clientX - padStartX) * 0.6));
+    const offY = Math.max(-30, Math.min(30, (e.clientY - padStartY) * 0.6));
+    padDot.style.left = `calc(50% + ${offX}px)`;
+    padDot.style.top = `calc(50% + ${offY}px)`;
+  });
+  const endPadDrag = () => {
+    dragging = false;
+    padSurface.classList.remove("dragging");
+    padDot.style.left = "50%";
+    padDot.style.top = "50%";
+  };
+  padSurface.addEventListener("pointerup", endPadDrag);
+  padSurface.addEventListener("pointercancel", endPadDrag);
+
+  padReset.addEventListener("click", e => {
+    e.stopPropagation();
+    yaw = baseYaw;
+    pitch = DATA.initialCamera.pitch;
+    fovDeg = DATA.initialCamera.fovDeg;
+    velYaw = 0;
+    velPitch = 0;
+  });
+
+  // Scroll wheel zoom (FOV)
   roomView.addEventListener("wheel", e => {
     e.preventDefault();
-    fovDeg = Math.max(42, Math.min(102, fovDeg + e.deltaY * 0.04));
+    fovDeg = Math.max(42, Math.min(102, fovDeg + e.deltaY * 0.032));
   }, { passive: false });
 
-  // WebGL Spherical Ray Projection Shader
+  // WebGL Spherical Ray Projection + Localized Green Orb Light (Depth + Normal maps)
   const vsSrc = `
     attribute vec2 aPos;
     varying vec2 vNdc;
@@ -96,29 +149,78 @@
     uniform float uPitch;
     uniform float uTanHalfFov;
     uniform float uAspect;
+    uniform vec2 uMouse;
+    uniform float uMouseActive;
     const float PI = 3.14159265359;
     const float TWO_PI = 6.28318530718;
 
-    void main() {
-      vec3 d = normalize(vec3(vNdc.x * uAspect * uTanHalfFov, vNdc.y * uTanHalfFov, -1.0));
+    vec3 ndcToRay(vec2 ndc) {
+      vec3 d = normalize(vec3(ndc.x * uAspect * uTanHalfFov, ndc.y * uTanHalfFov, -1.0));
       float cp = cos(uPitch), sp = sin(uPitch);
       vec3 d1 = vec3(d.x, cp * d.y - sp * d.z, sp * d.y + cp * d.z);
       float cy = cos(uYaw), sy = sin(uYaw);
-      vec3 rd = normalize(vec3(cy * d1.x - sy * d1.z, d1.y, sy * d1.x + cy * d1.z));
+      return normalize(vec3(cy * d1.x - sy * d1.z, d1.y, sy * d1.x + cy * d1.z));
+    }
 
+    vec2 rayToUv(vec3 rd) {
       float lon = atan(rd.x, -rd.z);
       float lat = asin(clamp(rd.y, -1.0, 1.0));
-      vec2 uv = vec2(lon / TWO_PI + 0.5, 0.5 - lat / PI);
+      return vec2(lon / TWO_PI + 0.5, 0.5 - lat / PI);
+    }
 
-      float depth = texture2D(uDepth, uv).r;
+    void main() {
+      vec3 rd = ndcToRay(vNdc);
+      vec2 uv = rayToUv(rd);
+
       vec3 col = texture2D(uColor, uv).rgb;
-      vec3 n = texture2D(uNormal, uv).rgb * 2.0 - 1.0;
+      float depth = texture2D(uDepth, uv).r;
+      vec3 nMap = texture2D(uNormal, uv).rgb * 2.0 - 1.0;
 
-      vec3 lightDir = normalize(vec3(-sin(uYaw) * 0.6, 0.55, -cos(uYaw) * 0.6));
-      float diff = max(dot(normalize(n), lightDir), 0.0);
-      col *= (0.88 + diff * 0.22 + depth * 0.04);
-      col = clamp((col - 0.5) * 1.08 + 0.5, 0.0, 1.0);
-      gl_FragColor = vec4(col, 1.0);
+      // Subtle base darkening so the green orb light stands out cleanly without washing out the room
+      vec3 litCol = col * 0.88;
+
+      if (uMouseActive > 0.005) {
+        vec3 rdMouse = ndcToRay(uMouse);
+        vec2 uvMouse = rayToUv(rdMouse);
+        float depthMouse = texture2D(uDepth, uvMouse).r;
+
+        // Approximate 3D positions along rays using depth map (brighter = closer)
+        float distF = mix(3.4, 0.9, depth);
+        float distM = mix(3.4, 0.9, depthMouse);
+        vec3 posF = rd * distF;
+        vec3 posM = rdMouse * distM;
+
+        vec3 toLight = posM - posF;
+        float distSq = dot(toLight, toLight);
+        vec3 lightDir = normalize(toLight + vec3(0.0001));
+
+        // Combine normal map relief with inward-facing direction toward camera
+        vec3 viewDir = -rd;
+        vec3 surfN = normalize(mix(viewDir, normalize(nMap), 0.72));
+        float ndl = max(dot(surfN, lightDir), 0.0);
+
+        // Tight localized point-light orb attenuation (lights only a small spot around cursor)
+        float orbFalloff = exp(-distSq * 10.5);
+
+        // Small bright specular glint from the normal map
+        vec3 halfV = normalize(lightDir + viewDir);
+        float spec = pow(max(dot(surfN, halfV), 0.0), 18.0) * 0.45;
+
+        // Tiny glowing green orb core directly at cursor impact
+        float cosAng = max(dot(rd, rdMouse), 0.0);
+        float angSq = max(0.0, 1.0 - cosAng);
+        float orbCore = exp(-angSq * 1400.0) * 0.65;
+
+        vec3 greenOrb = vec3(0.76, 1.0, 0.08);
+        vec3 glow = greenOrb * (orbFalloff * (0.28 + ndl * 0.95 + spec) * 0.85 + orbCore * 0.42);
+
+        // Additive localized illumination onto the room texture
+        litCol += (col * glow * 1.15 + glow * 0.18) * uMouseActive;
+      }
+
+      // Crisp natural contrast
+      litCol = clamp((litCol - 0.5) * 1.04 + 0.5, 0.0, 1.0);
+      gl_FragColor = vec4(litCol, 1.0);
     }
   `;
 
@@ -129,7 +231,7 @@
     return s;
   }
 
-  let uYawL, uPitchL, uFovL, uAspectL, glReady = false;
+  let uYawL, uPitchL, uFovL, uAspectL, uMouseL, uMouseActiveL, glReady = false;
   function initWebGL() {
     if (!gl) return;
     const prog = gl.createProgram();
@@ -149,6 +251,8 @@
     uPitchL = gl.getUniformLocation(prog, "uPitch");
     uFovL = gl.getUniformLocation(prog, "uTanHalfFov");
     uAspectL = gl.getUniformLocation(prog, "uAspect");
+    uMouseL = gl.getUniformLocation(prog, "uMouse");
+    uMouseActiveL = gl.getUniformLocation(prog, "uMouseActive");
 
     let loaded = 0;
     const loadTex = (unit, name, src) => {
@@ -157,6 +261,7 @@
       img.onload = () => {
         gl.activeTexture(gl.TEXTURE0 + unit);
         gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -175,7 +280,7 @@
   initWebGL();
 
   function resizeRoom() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
     glCanvas.width = roomView.clientWidth * dpr;
     glCanvas.height = roomView.clientHeight * dpr;
     if (gl) gl.viewport(0, 0, glCanvas.width, glCanvas.height);
@@ -187,14 +292,21 @@
     if (OS.getCurrentView() === "room" && glReady) {
       if (!dragging) {
         yaw += velYaw;
-        pitch = Math.max(-1.32, Math.min(1.32, pitch + velPitch));
-        velYaw *= 0.92;
-        velPitch *= 0.92;
+        pitch = Math.max(-1.28, Math.min(1.28, pitch + velPitch));
+        velYaw *= 0.86;
+        velPitch *= 0.86;
       }
+
+      // Smooth fade for the green orb light
+      orbActive += (targetOrbActive - orbActive) * 0.14;
+
       const tanHalfFov = Math.tan((fovDeg * PI / 180) * 0.5);
       const aspect = vrMode
         ? (glCanvas.width * 0.5) / Math.max(1, glCanvas.height)
         : glCanvas.width / Math.max(1, glCanvas.height);
+
+      gl.uniform2f(uMouseL, mouseNdcX, mouseNdcY);
+      gl.uniform1f(uMouseActiveL, vrMode ? 0.0 : orbActive);
 
       if (vrMode) {
         const hw = Math.floor(glCanvas.width * 0.5);
