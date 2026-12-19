@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=2" />
+  <link rel="stylesheet" href="styles.css?v=3" />
 </head>
 <body>
   <header class="menubar">
@@ -16,7 +16,7 @@
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c6ff00" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>
         <span>KOKO</span><span class="mb-tld">.kokonboi</span>
       </div>
-      <span id="mode-pill" class="mb-pill">360° SPHERE // ORB-LIGHT</span>
+      <span id="mode-pill" class="mb-pill">360° SPHERE // ORBITAL-LIGHT</span>
     </div>
     <div class="mb-right">
       <button id="gyro-btn" class="mb-btn" type="button" title="Activar giroscopio">GIRO</button>
@@ -38,19 +38,8 @@
       <div class="vr-reticle right"></div>
     </div>
     <div id="room-angles" class="room-angles">YAW 0° · PITCH 0° · FOV 76°</div>
-
-    <!-- Corner Precision Drag Trackpad -->
-    <div id="room-pad" class="room-pad" aria-label="Control de cámara 360°">
-      <div class="pad-head">
-        <span>PAD // 360°</span>
-        <button id="pad-reset" class="pad-reset" type="button" title="Centrar en PC">RESET</button>
-      </div>
-      <div id="pad-surface" class="pad-surface">
-        <div class="pad-cross-h"></div>
-        <div class="pad-cross-v"></div>
-        <div id="pad-dot" class="pad-dot"></div>
-        <span class="pad-hint">ARRASTRA</span>
-      </div>
+    <div class="room-hud-bottom">
+      <strong>CUARTO 360°</strong> · Arrastra con el mouse para girar · Mueve el cursor para guiar el orbe verde · Rueda para zoom.
     </div>
   </section>
 
@@ -111,8 +100,8 @@
     </nav>
   </div>
 
-  <script src="data/config.js?v=2"></script>
-  <script src="js/os.js?v=2"></script>
-  <script src="js/room360.js?v=2"></script>
+  <script src="data/config.js?v=3"></script>
+  <script src="js/os.js?v=3"></script>
+  <script src="js/room360.js?v=3"></script>
 </body>
 </html>
