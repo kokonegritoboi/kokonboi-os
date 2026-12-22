@@ -33,7 +33,6 @@
 
   function runHotspotAction(action) {
     if (action === "os") OS.switchView("os");
-    else if (action === "graffiti") OS.openGraffiti();
     else if (action === "content") OS.openFolder("content");
     else if (action === "propio") OS.openFolder("propio");
     else if (action === "player") OS.togglePlayer(true);
@@ -150,37 +149,11 @@
       return vec2(fract(lon / TWO_PI + 0.5), clamp(v, 0.002, 0.998));
     }
 
-    // Smooth concrete gradient feathering for top/bottom poles on 4:1 panoramas (eliminates harsh dark circles)
-    vec3 samplePanoColor(vec3 rd, vec2 uv) {
-      vec3 baseCol = texture2D(uColor, uv).rgb;
-      if (uBandHalfLat >= 1.52) return baseCol;
-
-      float lat = asin(clamp(rd.y, -1.0, 1.0));
-      float absLat = abs(lat);
-      float innerEdge = uBandHalfLat * 0.84;
-      float outerEdge = min(PI * 0.495, uBandHalfLat + 0.32);
-      if (absLat <= innerEdge) return baseCol;
-
-      float tRing = smoothstep(innerEdge, uBandHalfLat + 0.08, absLat);
-      float tPole = smoothstep(uBandHalfLat - 0.06, outerEdge, absLat);
-      float edgeV = lat > 0.0 ? 0.012 : 0.988;
-
-      // 8-tap azimuthal ring average along concrete edge (soft radial blend, no pinch seams)
-      vec3 ringAvg = vec3(0.0);
-      for (int k = 0; k < 8; k++) {
-        float offU = float(k) * 0.125;
-        ringAvg += texture2D(uColor, vec2(fract(uv.x + offU), edgeV)).rgb;
-      }
-      ringAvg *= 0.125;
-
-      // Subtle atmospheric concrete tone toward zenith/nadir center
-      vec3 poleTone = lat > 0.0
-        ? vec3(0.36, 0.33, 0.29)
-        : vec3(0.43, 0.41, 0.38);
-
-      vec3 col = mix(baseCol, ringAvg, tRing * 0.88);
-      col = mix(col, poleTone, tPole * 0.58);
-      return col;
+    // Pure black outside the valid 360° band with a smooth vignette gradient into the real image pixels
+    float getBandVisibility(vec3 rd) {
+      if (uBandHalfLat >= 1.52) return 1.0;
+      float absLat = abs(asin(clamp(rd.y, -1.0, 1.0)));
+      return 1.0 - smoothstep(uBandHalfLat * 0.76, uBandHalfLat * 0.985, absLat);
     }
 
     // Inverse-depth (disparity) to physical radial distance
@@ -216,7 +189,8 @@
       vec3 rd = ndcToRay(vNdc);
       vec2 uv = rayToUv(rd);
 
-      vec3 colSrgb = samplePanoColor(rd, uv);
+      float bandVis = getBandVisibility(rd);
+      vec3 colSrgb = texture2D(uColor, uv).rgb;
       vec3 albedo = pow(max(colSrgb, vec3(0.0001)), vec3(2.2));
       float depth = uUseMaps > 0.5 ? texture2D(uDepth, uv).r : 0.55;
 
@@ -326,6 +300,7 @@
       finalSrgb = clamp(finalSrgb + orbHaloCol * orbHaloMask, 0.0, 1.0);
       finalSrgb = mix(finalSrgb, orbCoreCol, clamp(orbCoreMask * 0.90, 0.0, 0.90));
 
+      finalSrgb *= bandVis;
       gl_FragColor = vec4(finalSrgb, 1.0);
     }
   `;
