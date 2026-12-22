@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=5" />
+  <link rel="stylesheet" href="styles.css?v=6" />
 </head>
 <body>
   <header class="menubar">
@@ -19,6 +19,7 @@
       <span id="mode-pill" class="mb-pill">360° SPHERE // ORBITAL-GI</span>
     </div>
     <div class="mb-right">
+      <button id="standby-btn" class="mb-btn" type="button" title="Modo Standby: el avatar explora el cuarto 360°">STANDBY</button>
       <button id="theme-btn" class="mb-btn" type="button" title="Cambiar entre modo noche y modo día">☾ NOCHE</button>
       <button id="gyro-btn" class="mb-btn" type="button" title="Activar giroscopio">GIRO</button>
       <button id="vr-btn" class="mb-btn" type="button" title="Modo VR visor">VR</button>
@@ -32,6 +33,7 @@
   <!-- VIEW 1: TRUE 360° SPHERICAL 3D ROOM -->
   <section id="room-view" class="view">
     <canvas id="room-gl"></canvas>
+    <div id="koko-avatar" class="koko-avatar" aria-label="KOKO Avatar Orbe"></div>
     <div id="hotspots" class="hotspots-layer"></div>
     <div id="vr-overlay" class="vr-overlay">
       <div class="vr-divider"></div>
@@ -40,7 +42,7 @@
     </div>
     <div id="room-angles" class="room-angles">YAW 0° · PITCH 0° · FOV 76°</div>
     <div class="room-hud-bottom">
-      <strong>CUARTO 360°</strong> · Arrastra con el mouse para girar · Mueve el cursor para guiar el orbe verde · Rueda para zoom.
+      <strong>CUARTO 360°</strong> · Arrastra para girar · El avatar ilumina donde flota · Activa <strong>STANDBY</strong> para que explore solo (doble clic en el avatar para cambiar forma).
     </div>
   </section>
 
@@ -102,6 +104,7 @@
 
   <script src="data/config.js?v=5"></script>
   <script src="js/os.js?v=5"></script>
-  <script src="js/room360.js?v=5"></script>
+  <script type="module" src="js/avatar-orb.js?v=1"></script>
+  <script src="js/room360.js?v=6"></script>
 </body>
 </html>
