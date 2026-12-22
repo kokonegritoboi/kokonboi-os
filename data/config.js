@@ -15,8 +15,9 @@ window.KOKO_DATA = {
     { label: "PC // KOKO OS", u: 0.212, v: 0.585, action: "os" },
     { label: "PROPIO // ARCHIVE", u: 0.285, v: 0.545, action: "propio" },
     { label: "ARTE & CUADROS", u: 0.448, v: 0.545, action: "content" },
-    { label: "AUDIO // BEATS", u: 0.648, v: 0.575, action: "player" },
-    { label: "PIZARRA // GRAFFITI", u: 0.760, v: 0.710, action: "graffiti" }
+    { label: "TV // RUNNER", u: 0.648, v: 0.575, action: "runner" },
+    { label: "AUDIO // BEATS", u: 0.692, v: 0.605, action: "player" },
+    { label: "CONTACTO", u: 0.760, v: 0.710, action: "contact" }
   ],
   profile: {
     name: "Oscar Eduardo Contreras Casique",
