@@ -1,10 +1,12 @@
 window.KOKO_DATA = {
   assets: {
     roomColor: "assets/room/color.jpg?v=4",
+    roomColorNight: "assets/room/color-night.jpg?v=1",
     roomNormal: "assets/room/normal.jpg?v=4",
     roomDepth: "assets/room/depth.jpg?v=4",
     useMaps: true,
-    bandHalfLatDeg: 45 // Panorámica 4:1 (360°×90°); cambiar a 90 si se expande a 2:1
+    bandHalfLatDeg: 45, // Panorámica 4:1 (360°×90°); cambiar a 90 si se expande a 2:1
+    defaultTheme: "dark" // "dark" (noche + orbe) o "light" (día)
   },
   initialCamera: {
     yawTargetU: 0.495, // Apunta al centro del loft (cama suspendida, pósters y sofá verde)
