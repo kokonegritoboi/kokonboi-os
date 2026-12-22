@@ -1,30 +1,34 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KOKO OS (.kokonboi) — Cuarto 360° & Portafolio</title>
+  <title>KOKO OS (.kokonboi) - Cuarto 360° & Portafolio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=8" />
 </head>
 <body>
-  <header class="menubar">
+  <!-- TOP FLOATING HUD (visible in 360° Room; compact in OS mode) -->
+  <header class="menubar" id="top-menubar">
     <div class="mb-left">
-      <div class="mb-brand">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c6ff00" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>
-        <span>KOKO</span><span class="mb-tld">.kokonboi</span>
-      </div>
-      <span id="mode-pill" class="mb-pill">360° SPHERE // ORBITAL-GI</span>
+      <button class="mb-brand" id="brand-home-btn" type="button" title="Ir al Cuarto 360°">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L19 5M5 5h14v14"/></svg>
+        </span>
+        <span class="brand-name">KOKO</span>
+        <span class="mb-tld">.kokonboi</span>
+      </button>
+      <span id="mode-pill" class="mb-pill">360° Loft · Orbe activo</span>
     </div>
     <div class="mb-right">
-      <button id="standby-btn" class="mb-btn" type="button" title="Modo Standby: el avatar explora el cuarto 360°">STANDBY</button>
-      <button id="theme-btn" class="mb-btn" type="button" title="Cambiar entre modo noche y modo día">☾ NOCHE</button>
+      <button id="avatar-custom-btn" class="mb-btn" type="button" title="Personalizar forma, color y luz 3D del avatar">✦ AVATAR</button>
+      <button id="theme-btn" class="mb-btn mb-theme-pill" type="button" title="Cambiar entre modo noche y modo día">☾ NOCHE</button>
       <button id="gyro-btn" class="mb-btn" type="button" title="Activar giroscopio">GIRO</button>
       <button id="vr-btn" class="mb-btn" type="button" title="Modo VR visor">VR</button>
-      <button id="toggle-view-btn" class="mb-btn" type="button">IR A PC (KOKO OS)</button>
-      <button id="top-player-btn" class="mb-btn" type="button">♪ PLAYER</button>
+      <button id="toggle-view-btn" class="mb-btn mb-btn-primary" type="button">KOKO OS</button>
+      <button id="top-player-btn" class="mb-btn" type="button" title="Abrir reproductor">♪ PLAYER</button>
       <button id="top-contact-btn" class="mb-btn btn-accent" type="button">CONTACTO</button>
       <span id="live-clock" class="mb-clock">00:00</span>
     </div>
@@ -34,77 +38,246 @@
   <section id="room-view" class="view">
     <canvas id="room-gl"></canvas>
     <div id="koko-avatar" class="koko-avatar" aria-label="KOKO Avatar Orbe"></div>
+    <aside id="avatar-customizer" class="avatar-customizer hidden" aria-label="Personalizar avatar"></aside>
     <div id="hotspots" class="hotspots-layer"></div>
     <div id="vr-overlay" class="vr-overlay">
       <div class="vr-divider"></div>
       <div class="vr-reticle left"></div>
       <div class="vr-reticle right"></div>
     </div>
-    <div id="room-angles" class="room-angles">YAW 0° · PITCH 0° · FOV 76°</div>
+    <div id="room-angles" class="room-angles">YAW 0° · PITCH 0° · FOV 72°</div>
     <div class="room-hud-bottom">
-      <strong>CUARTO 360°</strong> · Arrastra para girar · El avatar ilumina donde flota · Activa <strong>STANDBY</strong> para que explore solo (doble clic en el avatar para cambiar forma).
+      <strong>Loft 360°</strong> · Arrastra para girar · El avatar explora en 3D real con profundidad y luz propia · Haz clic en él para personalizarlo
     </div>
   </section>
 
-  <!-- VIEW 2: KOKO OS -->
-  <section id="os-view" class="view hidden">
+  <!-- VIEW 2: SPATIAL BENTO KOKO OS -->
+  <section id="os-view" class="view hidden" aria-label="KOKO OS Workspace">
     <canvas id="wp-canvas"></canvas>
-    <div class="marathon-rail" aria-hidden="true">
-      <span style="font-family:var(--mono);font-size:10px;font-weight:700;">+</span>
-      <span class="rail-text">KOKO_OS // MARATHON.SYS // TR-S.35001</span>
-      <span style="font-family:var(--mono);font-size:10px;font-weight:700;">▲</span>
+
+    <div class="os-shell">
+      <!-- LEFT SIDEBAR -->
+      <aside class="os-sidebar">
+        <div class="os-sb-top">
+          <div class="os-sb-brand">
+            <span class="brand-mark brand-mark-lg" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L19 5M5 5h14v14"/></svg>
+            </span>
+            <div class="os-sb-brand-text">
+              <strong>KOKO OS</strong>
+              <span>.kokonboi</span>
+            </div>
+          </div>
+
+          <nav class="os-nav" id="os-nav" aria-label="Navegación principal">
+            <button class="os-nav-item active" data-section="overview" type="button">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+              <span>Inicio</span>
+            </button>
+            <button class="os-nav-item" data-section="propio" type="button">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              <span>Proyectos</span>
+            </button>
+            <button class="os-nav-item" data-section="content" type="button">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><polygon points="10,9 16,12 10,15"/></svg>
+              <span>Contenido</span>
+            </button>
+            <button class="os-nav-item" data-section="music" type="button">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+              <span>Música</span>
+            </button>
+            <button class="os-nav-item" data-section="about" type="button">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 20c0-3.8 3.1-6.5 7-6.5s7 2.7 7 6.5"/></svg>
+              <span>Sobre mí</span>
+            </button>
+            <button class="os-nav-item" data-section="runner" type="button">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M7 12h4M9 10v4M15 11h.01M18 13h.01"/></svg>
+              <span>Runner</span>
+            </button>
+            <button class="os-nav-item" data-section="contact" type="button">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 7l9 6 9-6"/></svg>
+              <span>Contacto</span>
+            </button>
+            <button class="os-nav-item" data-section="trash" type="button">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6m5 0V4h4v2"/></svg>
+              <span>Archivo</span>
+            </button>
+          </nav>
+        </div>
+
+        <!-- MINI STUDIO NOTES / AUDIO PILLS (bottom-left sidebar card) -->
+        <div class="os-sb-feed">
+          <div class="sb-feed-head">
+            <div class="sb-feed-title">
+              <span class="feed-badge-icon">♪</span>
+              <span>Notas Studio</span>
+            </div>
+            <span class="pill-lime-xs">3</span>
+          </div>
+          <p class="sb-feed-sub">@koko_nboi en sesión...</p>
+          <div class="sb-feed-notes" id="sb-audio-notes"></div>
+          <button class="sb-feed-cta" id="sb-open-contact" type="button">
+            <span>Enviar mensaje</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M7 7h10v10"/></svg>
+          </button>
+        </div>
+      </aside>
+
+      <!-- CENTER MAIN BENTO WORKSPACE -->
+      <main class="os-main">
+        <header class="os-main-head">
+          <div class="os-main-title-wrap">
+            <h1 id="os-page-title">KOKO OS Workspace</h1>
+            <p id="os-page-sub">Música, dirección visual, apps y proyectos de @koko_nboi</p>
+          </div>
+          <div class="os-head-pills">
+            <button class="glass-pill pill-icon-only" id="os-notif-btn" type="button" title="Abrir reproductor">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span class="pill-dot-count">3</span>
+            </button>
+            <div class="glass-pill pill-datetime">
+              <strong id="os-clock-big">12:00</strong>
+              <span id="os-date-small">22 Dic</span>
+            </div>
+            <button class="glass-pill pill-room-back" id="os-back-room-btn" type="button">
+              <span>Loft 360°</span>
+              <span class="circle-arrow-xs">↗</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="os-content" id="os-content"></div>
+      </main>
+
+      <!-- RIGHT UTILITY RAIL -->
+      <aside class="os-rail">
+        <div class="os-rail-top">
+          <button class="theme-switch-pill" id="os-theme-switch" type="button" aria-label="Cambiar tema día o noche">
+            <span class="switch-track">
+              <span class="switch-thumb"></span>
+            </span>
+          </button>
+          <button class="glass-pill rail-status-pill" id="os-rail-profile-btn" type="button">
+            <span class="avatar-monogram">KN</span>
+            <span class="rail-status-meta">
+              <strong>@koko_nboi</strong>
+              <span id="os-rail-track-name">COMOTEVA (Sketch)</span>
+            </span>
+          </button>
+        </div>
+
+        <!-- AUDIO INSIGHTS CARD -->
+        <section class="bento-card card-surface rail-audio-card">
+          <div class="bento-card-head">
+            <div class="card-kicker">
+              <span class="kicker-icon">⚡</span>
+              <span>Audio Insights</span>
+            </div>
+            <button class="text-link-btn" id="rail-all-tracks" type="button">Ver todo ›</button>
+          </div>
+          <div class="wave-bars" id="rail-wave-bars" aria-hidden="true"></div>
+          <div class="rail-audio-foot">
+            <div class="rail-track-info">
+              <strong id="rail-player-title">COMOTEVA (Beat Sketch)</strong>
+              <span id="rail-player-meta">KOKO NBOI · 96 BPM</span>
+            </div>
+            <button class="circle-play-btn" id="rail-play-btn" type="button" aria-label="Reproducir o pausar">
+              <svg id="rail-play-icon" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="7,5 19,12 7,19"/></svg>
+            </button>
+          </div>
+        </section>
+
+        <!-- LIME ACTIVITY / HISTORY CALENDAR CARD -->
+        <section class="bento-card card-lime rail-calendar-card">
+          <div class="bento-card-head">
+            <div>
+              <div class="card-kicker">
+                <span class="kicker-icon">⚡</span>
+                <strong>Actividad</strong>
+              </div>
+              <span class="card-sub-dark">Días de estudio</span>
+            </div>
+            <button class="circle-arrow-btn" id="rail-cal-action" type="button" title="Ver proyectos">↗</button>
+          </div>
+
+          <div class="filter-pills-row" id="cal-filter-row">
+            <button class="filter-pill active" data-filter="all" type="button">Todo</button>
+            <button class="filter-pill" data-filter="audio" type="button">Audio</button>
+            <button class="filter-pill" data-filter="visual" type="button">Visual</button>
+            <button class="filter-pill" data-filter="dev" type="button">Apps</button>
+          </div>
+
+          <div class="cal-weekdays">
+            <span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span>
+          </div>
+          <div class="cal-grid" id="os-cal-grid"></div>
+          <div class="cal-foot">
+            <button class="circle-mini-btn" id="cal-prev-btn" type="button" aria-label="Mes anterior">←</button>
+            <span id="cal-month-label">Diciembre 2026</span>
+            <button class="circle-mini-btn" id="cal-next-btn" type="button" aria-label="Mes siguiente">→</button>
+          </div>
+        </section>
+
+        <!-- OBSIDIAN SESSION TRACKER CARD -->
+        <section class="bento-card card-obsidian rail-timer-card">
+          <div class="bento-card-head">
+            <div class="card-kicker kicker-light">
+              <span class="kicker-icon">◷</span>
+              <span>Sesión en KOKO OS</span>
+            </div>
+            <button class="circle-arrow-btn arrow-dark" id="rail-runner-btn" type="button" title="Abrir Runner">↗</button>
+          </div>
+          <div class="timer-row">
+            <div class="timer-readout" id="os-session-timer">00:00:00</div>
+            <div class="timer-controls">
+              <button class="timer-btn" id="timer-toggle-btn" type="button" title="Pausar o reanudar">❚❚</button>
+              <button class="timer-btn" id="timer-reset-btn" type="button" title="Reiniciar contador">■</button>
+            </div>
+          </div>
+        </section>
+      </aside>
     </div>
-    <div class="hud-tag">LAVA-MASK 60FPS // MUEVE EL CURSOR</div>
-    <section id="desktop-icons" class="desktop-icons" aria-label="Carpetas">
-      <button class="desktop-icon" data-open="propio" style="left:18px; top:18px;" type="button">
-        <div class="icon-folder"><span>DIR-01</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3 7h7l-5.5 4.5L18.5 21 12 16.5 5.5 21l2-7.5L2 9h7z"/></svg></div>
-        <span class="icon-label">PROPIO/</span>
-      </button>
-      <button class="desktop-icon" data-open="content" style="left:18px; top:108px;" type="button">
-        <div class="icon-folder f-cyan"><span>DIR-02</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10,9 16,12 10,15"/></svg></div>
-        <span class="icon-label">CONTENT/</span>
-      </button>
-      <button class="desktop-icon" data-open="about" style="left:18px; top:198px;" type="button">
-        <div class="icon-folder f-lime"><span>SYS-ID</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg></div>
-        <span class="icon-label">SOBRE_MI/</span>
-      </button>
-      <button class="desktop-icon" data-open="trash" style="left:18px; top:288px;" type="button">
-        <div class="icon-folder f-dark"><span>DIR-99</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6m5 0V4h4v2"/></svg></div>
-        <span class="icon-label">TRASH/</span>
-      </button>
-    </section>
   </section>
 
+  <!-- FLOATING WINDOWS LAYER (used by Runner and quick overlays from 360° Room) -->
   <div id="windows-layer" class="windows-layer"></div>
 
+  <!-- FLOATING MINI PLAYER (available in 360° Room) -->
   <aside id="mini-player" class="mini-player hidden">
-    <div class="player-head"><span>KOKO_PLAYER // SYNTH</span><button id="player-close" type="button">×</button></div>
+    <div class="player-head">
+      <span>KOKO_PLAYER · SYNTH</span>
+      <button id="player-close" type="button" aria-label="Cerrar reproductor">×</button>
+    </div>
     <div class="player-body">
-      <div><div id="player-title" class="player-title">COMOTEVA (Sketch)</div><div id="player-meta" class="player-meta">KOKO NBOI · 96 BPM</div></div>
+      <div>
+        <div id="player-title" class="player-title">COMOTEVA (Sketch)</div>
+        <div id="player-meta" class="player-meta">KOKO NBOI · 96 BPM</div>
+      </div>
       <div class="player-controls">
-        <button id="player-prev" type="button">◀</button>
+        <button id="player-prev" type="button" aria-label="Anterior">◀</button>
         <button id="player-toggle" class="btn-accent" type="button">PLAY</button>
-        <button id="player-next" type="button">▶</button>
+        <button id="player-next" type="button" aria-label="Siguiente">▶</button>
       </div>
     </div>
     <div class="eq-bars"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
   </aside>
 
-  <div class="dock-wrap">
+  <!-- FLOATING GLASS DOCK (shown in 360° Room view) -->
+  <div class="dock-wrap" id="dock-wrap">
     <nav id="dock" class="dock" aria-label="Dock">
-      <button class="dock-item" data-action="room" type="button"><span class="dock-tip">CUARTO 360°</span><span class="dock-icon d-dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg></span><span class="dock-dot"></span></button>
-      <button class="dock-item" data-action="os" type="button"><span class="dock-tip">PC / KOKO OS</span><span class="dock-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span><span class="dock-dot"></span></button>
+      <button class="dock-item" data-action="room" type="button"><span class="dock-tip">Loft 360°</span><span class="dock-icon d-dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg></span><span class="dock-dot"></span></button>
+      <button class="dock-item" data-action="os" type="button"><span class="dock-tip">KOKO OS</span><span class="dock-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span><span class="dock-dot"></span></button>
       <div class="dock-divider"></div>
-      <button class="dock-item" data-open="propio" type="button"><span class="dock-tip">PROPIO/</span><span class="dock-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="dock-dot"></span></button>
-      <button class="dock-item" data-open="content" type="button"><span class="dock-tip">CONTENT/</span><span class="dock-icon d-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 9l5 3-5 3z"/></svg></span><span class="dock-dot"></span></button>
-      <button class="dock-item" data-open="runner" type="button"><span class="dock-tip">RUNNER</span><span class="dock-icon d-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M7 12h4M9 10v4M15 11h.01M18 13h.01"/></svg></span><span class="dock-dot"></span></button>
-      <button class="dock-item" data-open="contact" type="button"><span class="dock-tip">CONTACTO</span><span class="dock-icon d-lime"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></span><span class="dock-dot"></span></button>
+      <button class="dock-item" data-open="propio" type="button"><span class="dock-tip">Proyectos</span><span class="dock-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="dock-dot"></span></button>
+      <button class="dock-item" data-open="content" type="button"><span class="dock-tip">Contenido</span><span class="dock-icon d-mint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 9l5 3-5 3z"/></svg></span><span class="dock-dot"></span></button>
+      <button class="dock-item" data-open="runner" type="button"><span class="dock-tip">Runner</span><span class="dock-icon d-obsidian"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M7 12h4M9 10v4M15 11h.01M18 13h.01"/></svg></span><span class="dock-dot"></span></button>
+      <button class="dock-item" data-open="contact" type="button"><span class="dock-tip">Contacto</span><span class="dock-icon d-lime"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></span><span class="dock-dot"></span></button>
     </nav>
   </div>
 
   <script src="data/config.js?v=5"></script>
-  <script src="js/os.js?v=5"></script>
-  <script type="module" src="js/avatar-orb.js?v=1"></script>
-  <script src="js/room360.js?v=6"></script>
+  <script src="js/os.js?v=8"></script>
+  <script type="module" src="js/avatar-orb.js?v=2"></script>
+  <script src="js/room360.js?v=7"></script>
 </body>
 </html>
