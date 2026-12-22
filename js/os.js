@@ -311,39 +311,6 @@
     openWindow("contact", "CONTACTO // BOOKING", "LINK", `<p class="win-sub">Acceso persistente — música, dirección visual, contenido y apps.</p><div class="card"><div class="card-title" style="margin-bottom:4px;">${p.handle}</div><p class="card-desc">Correo directo: <strong>${p.email}</strong></p><div class="card-links">${p.socials.map(s => `<a class="link-chip" href="${s.url}" target="_blank" rel="noreferrer">${s.label} ↗</a>`).join("")}</div></div>`, "min(430px, 90vw)");
   }
 
-  function openGraffiti() {
-    if (openWins["graffiti"]) { openWins["graffiti"].style.zIndex = ++zTop; return; }
-    openWindow("graffiti", "PIZARRA // GRAFFITI.app", "APP-01", `<p class="win-sub">Pared local — raya con aerosol y descarga tu PNG.</p><div class="app-toolbar"><button class="swatch active" data-color="#c6ff00" style="background:#c6ff00"></button><button class="swatch" data-color="#00e5d1" style="background:#00e5d1"></button><button class="swatch" data-color="#ff2e63" style="background:#ff2e63"></button><button class="swatch" data-color="#ffffff" style="background:#ffffff"></button><button id="graf-clear" class="tool-btn" type="button">LIMPIAR</button><button id="graf-save" class="tool-btn btn-accent" type="button">DESCARGAR PNG</button></div><canvas id="graf-canvas" class="canvas-frame" width="510" height="260"></canvas>`);
-    const c = document.getElementById("graf-canvas"), ctx = c.getContext("2d");
-    let col = "#c6ff00", paint = false;
-    const spray = e => {
-      const r = c.getBoundingClientRect();
-      const x = ((e.clientX - r.left) / r.width) * c.width;
-      const y = ((e.clientY - r.top) / r.height) * c.height;
-      ctx.fillStyle = col;
-      for (let i = 0; i < 28; i++) {
-        const a = Math.random() * TWO_PI, rad = Math.random() * 14;
-        ctx.globalAlpha = 0.2 + Math.random() * 0.45;
-        ctx.fillRect(x + Math.cos(a) * rad, y + Math.sin(a) * rad, 2.5, 2.5);
-      }
-      ctx.globalAlpha = 1;
-    };
-    c.addEventListener("pointerdown", e => { paint = true; spray(e); });
-    c.addEventListener("pointermove", e => { if (paint) spray(e); });
-    window.addEventListener("pointerup", () => { paint = false; });
-    document.querySelectorAll(".swatch").forEach(b => b.addEventListener("click", () => {
-      document.querySelectorAll(".swatch").forEach(x => x.classList.remove("active"));
-      b.classList.add("active");
-      col = b.dataset.color;
-    }));
-    document.getElementById("graf-clear").addEventListener("click", () => ctx.clearRect(0, 0, c.width, c.height));
-    document.getElementById("graf-save").addEventListener("click", () => {
-      const a = document.createElement("a");
-      a.download = "koko-graffiti.png";
-      a.href = c.toDataURL();
-      a.click();
-    });
-  }
 
   function openRunner() {
     if (openWins["runner"]) { openWins["runner"].style.zIndex = ++zTop; return; }
@@ -452,7 +419,6 @@
     if (id === "propio" || id === "content" || id === "trash") openFolder(id);
     else if (id === "about") openAbout();
     else if (id === "contact") openContact();
-    else if (id === "graffiti") openGraffiti();
     else if (id === "runner") openRunner();
   }
 
@@ -469,7 +435,6 @@
     openFolder,
     openAbout,
     openContact,
-    openGraffiti,
     openRunner,
     togglePlayer
   };
