@@ -97,6 +97,7 @@
     mouseNdcX = ((e.clientX - r.left) / r.width) * 2 - 1;
     mouseNdcY = 1 - ((e.clientY - r.top) / r.height) * 2;
     targetOrbActive = 1;
+    if (window.KokoAvatarOrb) window.KokoAvatarOrb.onPointerMove(mouseNdcX, mouseNdcY);
   }
 
   // Direct mouse drag on 360° viewport (slower, smoother precision movement)
@@ -133,7 +134,7 @@
   roomView.addEventListener("pointercancel", endDrag);
   roomView.addEventListener("pointerleave", () => {
     dragging = false;
-    targetOrbActive = 0;
+    if (window.KokoAvatarOrb) window.KokoAvatarOrb.onPointerLeave();
   });
 
   // Scroll wheel zoom (FOV)
@@ -162,7 +163,7 @@
     uniform float uPitch;
     uniform float uTanHalfFov;
     uniform float uAspect;
-    uniform vec2 uMouse;
+    uniform vec3 uOrbDir;
     uniform float uMouseActive;
     uniform float uBandHalfLat;
     uniform float uUseMaps;
@@ -272,7 +273,7 @@
       float orbHaloMask = 0.0;
 
       if (uMouseActive > 0.005) {
-        vec3 rdMouse = ndcToRay(uMouse);
+        vec3 rdMouse = normalize(uOrbDir);
         vec2 uvMouse = rayToUv(rdMouse);
         float depthMouse = uUseMaps > 0.5 ? texture2D(uDepth, uvMouse).r : 0.55;
 
@@ -331,8 +332,8 @@
         if (tClosest > 0.0 && tClosest < distF + 0.04) {
           vec3 closestPt = rd * tClosest;
           float distToOrb = length(closestPt - posOrb);
-          orbCoreMask = exp(-distToOrb * distToOrb * 1850.0) * uMouseActive;
-          orbHaloMask = exp(-distToOrb * distToOrb * 190.0) * mix(0.26, 0.34, uNightMix) * uMouseActive;
+          orbCoreMask = exp(-distToOrb * distToOrb * 420.0) * 0.28 * uMouseActive;
+          orbHaloMask = exp(-distToOrb * distToOrb * 140.0) * mix(0.24, 0.36, uNightMix) * uMouseActive;
         }
       }
 
@@ -379,7 +380,7 @@
     uPitchL = gl.getUniformLocation(prog, "uPitch");
     uFovL = gl.getUniformLocation(prog, "uTanHalfFov");
     uAspectL = gl.getUniformLocation(prog, "uAspect");
-    uMouseL = gl.getUniformLocation(prog, "uMouse");
+    uMouseL = gl.getUniformLocation(prog, "uOrbDir");
     uMouseActiveL = gl.getUniformLocation(prog, "uMouseActive");
     uBandHalfLatL = gl.getUniformLocation(prog, "uBandHalfLat");
     uUseMapsL = gl.getUniformLocation(prog, "uUseMaps");
@@ -455,9 +456,10 @@
         velPitch *= 0.88;
       }
 
-      orbNdcX += (mouseNdcX - orbNdcX) * 0.24;
-      orbNdcY += (mouseNdcY - orbNdcY) * 0.24;
-      orbActive += (targetOrbActive - orbActive) * 0.14;
+      const nowMs = performance.now();
+      const dtSec = renderRoom._lastNow ? (nowMs - renderRoom._lastNow) * 0.001 : 0.016;
+      renderRoom._lastNow = nowMs;
+
       nightMix += (targetNightMix - nightMix) * 0.08;
 
       const tanHalfFov = Math.tan((fovDeg * PI / 180) * 0.5);
@@ -465,7 +467,18 @@
         ? (glCanvas.width * 0.5) / Math.max(1, glCanvas.height)
         : glCanvas.width / Math.max(1, glCanvas.height);
 
-      gl.uniform2f(uMouseL, orbNdcX, orbNdcY);
+      let orbDir = [Math.sin(yaw), Math.sin(pitch), -Math.cos(yaw)];
+      let lightStrength = 0.94;
+      if (window.KokoAvatarOrb) {
+        const av = window.KokoAvatarOrb.step(nowMs, dtSec, {
+          yaw, pitch, aspect, tanHalfFov, vrMode, viewActive: true
+        });
+        orbDir = av.worldDir;
+        lightStrength = av.intensity;
+      }
+      orbActive += (lightStrength - orbActive) * 0.14;
+
+      gl.uniform3f(uMouseL, orbDir[0], orbDir[1], orbDir[2]);
       gl.uniform1f(uMouseActiveL, vrMode ? 0.0 : orbActive);
       gl.uniform1f(uNightMixL, nightMix);
 
@@ -521,6 +534,9 @@
           }
         }
       });
+    } else if (window.KokoAvatarOrb) {
+      const avEl = document.getElementById("koko-avatar");
+      if (avEl) avEl.style.opacity = "0";
     }
     requestAnimationFrame(renderRoom);
   }
