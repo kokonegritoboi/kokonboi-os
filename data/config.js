@@ -1,9 +1,9 @@
 window.KOKO_DATA = {
   assets: {
     roomColor: "assets/room/color.jpg?v=4",
-    roomNormal: "assets/room/normal.jpg?v=3",
-    roomDepth: "assets/room/depth.jpg?v=3",
-    useMaps: false, // Cambiar a true cuando se suban los nuevos normal.jpg y depth.jpg del loft
+    roomNormal: "assets/room/normal.jpg?v=4",
+    roomDepth: "assets/room/depth.jpg?v=4",
+    useMaps: true,
     bandHalfLatDeg: 45 // Panorámica 4:1 (360°×90°); cambiar a 90 si se expande a 2:1
   },
   initialCamera: {
