@@ -103,7 +103,7 @@
   // Direct mouse drag on 360° viewport (slower, smoother precision movement)
   roomView.addEventListener("pointerdown", e => {
     if (OS.getCurrentView() !== "room") return;
-    if (e.target.closest(".hotspot")) return;
+    if (e.target.closest(".hotspot") || e.target.closest(".avatar-customizer") || e.target.closest(".koko-avatar")) return;
     dragging = true;
     lastX = e.clientX;
     lastY = e.clientY;
@@ -163,7 +163,8 @@
     uniform float uPitch;
     uniform float uTanHalfFov;
     uniform float uAspect;
-    uniform vec3 uOrbDir;
+    uniform vec3 uOrbPos;
+    uniform vec3 uOrbColor;
     uniform float uMouseActive;
     uniform float uBandHalfLat;
     uniform float uUseMaps;
@@ -273,13 +274,7 @@
       float orbHaloMask = 0.0;
 
       if (uMouseActive > 0.005) {
-        vec3 rdMouse = normalize(uOrbDir);
-        vec2 uvMouse = rayToUv(rdMouse);
-        float depthMouse = uUseMaps > 0.5 ? texture2D(uDepth, uvMouse).r : 0.55;
-
-        float distSurfaceM = depthToDist(depthMouse);
-        float distOrb = max(0.36, distSurfaceM - 0.28);
-        vec3 posOrb = rdMouse * distOrb;
+        vec3 posOrb = uOrbPos;
 
         vec3 toOrb = posOrb - posF;
         float d = length(toOrb);
@@ -317,13 +312,13 @@
         float fabricSheen = pow(1.0 - ndv, 3.2) * max(rawNdl, 0.0) * 0.09;
 
         // Slightly crisper, brighter green-white core illumination in dark mode so objects pop out of the darkness
-        vec3 orbColor = mix(vec3(0.46, 1.0, 0.10), vec3(0.52, 1.0, 0.18), uNightMix);
+        vec3 orbColor = mix(uOrbColor * 0.92, min(uOrbColor * 1.12 + vec3(0.06), vec3(1.0)), uNightMix);
         float directGain = uUseMaps > 0.5 ? mix(1.65, 2.35, uNightMix) : 0.95;
         vec3 direct = litAlbedo * orbColor * (diffuse * directGain + fabricSheen) * atten * finalShadow;
 
         float giAtten = 1.0 / (1.0 + 1.35 * d * d);
         float wrapNdl = max(0.0, (rawNdl + 0.72) / 1.72);
-        vec3 hemiTint = mix(vec3(0.14, 0.30, 0.05), vec3(0.08, 0.18, 0.08), worldN.y * 0.5 + 0.5);
+        vec3 hemiTint = mix(uOrbColor * 0.24, uOrbColor * 0.14 + vec3(0.04), worldN.y * 0.5 + 0.5);
         vec3 giBounce = litAlbedo * (orbColor * wrapNdl * 0.22 + hemiTint * 0.10) * giAtten * cavityAO;
 
         linearCol += (direct + giBounce) * uMouseActive;
@@ -340,8 +335,8 @@
       vec3 mapped = acesToneMap(linearCol);
       vec3 finalSrgb = pow(mapped, vec3(1.0 / 2.2));
 
-      vec3 orbHaloCol = vec3(0.30, 0.90, 0.10);
-      vec3 orbCoreCol = vec3(0.56, 1.0, 0.22);
+      vec3 orbHaloCol = uOrbColor * 0.85;
+      vec3 orbCoreCol = min(uOrbColor + vec3(0.18), vec3(1.0));
       finalSrgb = clamp(finalSrgb + orbHaloCol * orbHaloMask, 0.0, 1.0);
       finalSrgb = mix(finalSrgb, orbCoreCol, clamp(orbCoreMask * 0.90, 0.0, 0.90));
 
@@ -360,7 +355,7 @@
     return s;
   }
 
-  let uYawL, uPitchL, uFovL, uAspectL, uMouseL, uMouseActiveL, uBandHalfLatL, uUseMapsL, uNightMixL, glReady = false;
+  let uYawL, uPitchL, uFovL, uAspectL, uOrbPosL, uOrbColorL, uMouseActiveL, uBandHalfLatL, uUseMapsL, uNightMixL, glReady = false;
   function initWebGL() {
     if (!gl) return;
     const prog = gl.createProgram();
@@ -380,7 +375,8 @@
     uPitchL = gl.getUniformLocation(prog, "uPitch");
     uFovL = gl.getUniformLocation(prog, "uTanHalfFov");
     uAspectL = gl.getUniformLocation(prog, "uAspect");
-    uMouseL = gl.getUniformLocation(prog, "uOrbDir");
+    uOrbPosL = gl.getUniformLocation(prog, "uOrbPos");
+    uOrbColorL = gl.getUniformLocation(prog, "uOrbColor");
     uMouseActiveL = gl.getUniformLocation(prog, "uMouseActive");
     uBandHalfLatL = gl.getUniformLocation(prog, "uBandHalfLat");
     uUseMapsL = gl.getUniformLocation(prog, "uUseMaps");
@@ -417,6 +413,18 @@
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
         gl.uniform1i(gl.getUniformLocation(prog, name), unit);
+        if (name === "uDepth") {
+          try {
+            const dc = document.createElement("canvas");
+            dc.width = 512; dc.height = 128;
+            const dctx = dc.getContext("2d");
+            dctx.drawImage(img, 0, 0, 512, 128);
+            const px = dctx.getImageData(0, 0, 512, 128).data;
+            if (window.KokoAvatarOrb && window.KokoAvatarOrb.setDepthMap) {
+              window.KokoAvatarOrb.setDepthMap(px, 512, 128);
+            }
+          } catch (_) {}
+        }
         if (++loaded === requiredCount) glReady = true;
       };
       img.src = src;
@@ -467,18 +475,22 @@
         ? (glCanvas.width * 0.5) / Math.max(1, glCanvas.height)
         : glCanvas.width / Math.max(1, glCanvas.height);
 
-      let orbDir = [Math.sin(yaw), Math.sin(pitch), -Math.cos(yaw)];
+      let orbPos = [Math.sin(yaw) * 1.15, Math.sin(pitch) * 1.15, -Math.cos(yaw) * 1.15];
+      let orbCol = [0.83, 0.96, 0.36];
       let lightStrength = 0.94;
       if (window.KokoAvatarOrb) {
         const av = window.KokoAvatarOrb.step(nowMs, dtSec, {
-          yaw, pitch, aspect, tanHalfFov, vrMode, viewActive: true
+          yaw, pitch, aspect, tanHalfFov, vrMode, viewActive: true,
+          viewportW: roomView.clientWidth, viewportH: roomView.clientHeight
         });
-        orbDir = av.worldDir;
+        if (av.worldPos) orbPos = av.worldPos;
+        if (av.colorRgb) orbCol = av.colorRgb;
         lightStrength = av.intensity;
       }
       orbActive += (lightStrength - orbActive) * 0.14;
 
-      gl.uniform3f(uMouseL, orbDir[0], orbDir[1], orbDir[2]);
+      gl.uniform3f(uOrbPosL, orbPos[0], orbPos[1], orbPos[2]);
+      gl.uniform3f(uOrbColorL, orbCol[0], orbCol[1], orbCol[2]);
       gl.uniform1f(uMouseActiveL, vrMode ? 0.0 : orbActive);
       gl.uniform1f(uNightMixL, nightMix);
 
