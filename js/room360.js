@@ -1,4 +1,4 @@
-// KOKO OS — True 360° Spherical WebGL Room + Matte/Fabric Oren-Nayar GI + 24-Step Jittered Shadows + Focused Green-Core Orbital Light + Gyro + VR
+// KOKO OS — True 360° WebGL Room (2:1 Full Sphere + 4:1 Seamless Pole-Gradient Band) + Oren-Nayar GI + 24-Step Shadows + Orbital Light + Gyro + VR
 (function () {
   const DATA = window.KOKO_DATA;
   const OS = window.KokoOS;
@@ -13,10 +13,14 @@
 
   const PI = Math.PI;
   const TWO_PI = Math.PI * 2;
+  const useMaps = DATA.assets.useMaps !== false;
+  const bandHalfLatDeg = DATA.assets.bandHalfLatDeg || 90;
+  const bandHalfLat = (bandHalfLatDeg * PI) / 180;
+  const maxPitch = bandHalfLatDeg < 80 ? 0.72 : 1.28;
   const baseYaw = (DATA.initialCamera.yawTargetU - 0.5) * TWO_PI;
 
   let yaw = baseYaw;
-  let pitch = DATA.initialCamera.pitch;
+  let pitch = Math.max(-maxPitch, Math.min(maxPitch, DATA.initialCamera.pitch));
   let fovDeg = DATA.initialCamera.fovDeg;
   let velYaw = 0, velPitch = 0;
   let dragging = false, lastX = 0, lastY = 0;
@@ -40,7 +44,7 @@
 
   function uvToDir(u, v) {
     const lon = (u - 0.5) * TWO_PI;
-    const lat = (0.5 - v) * PI;
+    const lat = (0.5 - v) * (2.0 * bandHalfLat);
     const c = Math.cos(lat);
     return [c * Math.sin(lon), Math.sin(lat), -c * Math.cos(lon)];
   }
@@ -88,7 +92,7 @@
     velYaw = -dx * sens;
     velPitch = dy * sens;
     yaw += velYaw;
-    pitch = Math.max(-1.28, Math.min(1.28, pitch + velPitch));
+    pitch = Math.max(-maxPitch, Math.min(maxPitch, pitch + velPitch));
   });
 
   const endDrag = () => { dragging = false; };
@@ -102,7 +106,7 @@
   // Scroll wheel zoom (FOV)
   roomView.addEventListener("wheel", e => {
     e.preventDefault();
-    fovDeg = Math.max(42, Math.min(102, fovDeg + e.deltaY * 0.032));
+    fovDeg = Math.max(42, Math.min(96, fovDeg + e.deltaY * 0.032));
   }, { passive: false });
 
   const vsSrc = `
@@ -126,6 +130,8 @@
     uniform float uAspect;
     uniform vec2 uMouse;
     uniform float uMouseActive;
+    uniform float uBandHalfLat;
+    uniform float uUseMaps;
     const float PI = 3.14159265359;
     const float TWO_PI = 6.28318530718;
 
@@ -140,7 +146,41 @@
     vec2 rayToUv(vec3 rd) {
       float lon = atan(rd.x, -rd.z);
       float lat = asin(clamp(rd.y, -1.0, 1.0));
-      return vec2(lon / TWO_PI + 0.5, 0.5 - lat / PI);
+      float v = 0.5 - lat / (2.0 * uBandHalfLat);
+      return vec2(fract(lon / TWO_PI + 0.5), clamp(v, 0.002, 0.998));
+    }
+
+    // Smooth concrete gradient feathering for top/bottom poles on 4:1 panoramas (eliminates harsh dark circles)
+    vec3 samplePanoColor(vec3 rd, vec2 uv) {
+      vec3 baseCol = texture2D(uColor, uv).rgb;
+      if (uBandHalfLat >= 1.52) return baseCol;
+
+      float lat = asin(clamp(rd.y, -1.0, 1.0));
+      float absLat = abs(lat);
+      float innerEdge = uBandHalfLat * 0.84;
+      float outerEdge = min(PI * 0.495, uBandHalfLat + 0.32);
+      if (absLat <= innerEdge) return baseCol;
+
+      float tRing = smoothstep(innerEdge, uBandHalfLat + 0.08, absLat);
+      float tPole = smoothstep(uBandHalfLat - 0.06, outerEdge, absLat);
+      float edgeV = lat > 0.0 ? 0.012 : 0.988;
+
+      // 8-tap azimuthal ring average along concrete edge (soft radial blend, no pinch seams)
+      vec3 ringAvg = vec3(0.0);
+      for (int k = 0; k < 8; k++) {
+        float offU = float(k) * 0.125;
+        ringAvg += texture2D(uColor, vec2(fract(uv.x + offU), edgeV)).rgb;
+      }
+      ringAvg *= 0.125;
+
+      // Subtle atmospheric concrete tone toward zenith/nadir center
+      vec3 poleTone = lat > 0.0
+        ? vec3(0.36, 0.33, 0.29)
+        : vec3(0.43, 0.41, 0.38);
+
+      vec3 col = mix(baseCol, ringAvg, tRing * 0.88);
+      col = mix(col, poleTone, tPole * 0.58);
+      return col;
     }
 
     // Inverse-depth (disparity) to physical radial distance
@@ -153,7 +193,7 @@
       return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
     }
 
-    // Oren-Nayar rough diffuse model for natural matte plaster, wood, and fabric (zero plastic look)
+    // Oren-Nayar rough diffuse model for natural matte concrete, wood, and fabric (zero plastic look)
     float orenNayar(vec3 N, vec3 L, vec3 V, float roughness) {
       float ndl = max(dot(N, L), 0.0);
       float ndv = max(dot(N, V), 0.0);
@@ -176,9 +216,9 @@
       vec3 rd = ndcToRay(vNdc);
       vec2 uv = rayToUv(rd);
 
-      vec3 colSrgb = texture2D(uColor, uv).rgb;
+      vec3 colSrgb = samplePanoColor(rd, uv);
       vec3 albedo = pow(max(colSrgb, vec3(0.0001)), vec3(2.2));
-      float depth = texture2D(uDepth, uv).r;
+      float depth = uUseMaps > 0.5 ? texture2D(uDepth, uv).r : 0.55;
 
       // 3D surface point from inverse-depth map
       float distF = depthToDist(depth);
@@ -190,21 +230,25 @@
       vec3 horizLeft = vec3(-cos(lon), 0.0, -sin(lon));
       vec3 worldUp = vec3(0.0, 1.0, 0.0);
 
-      vec3 nTex = texture2D(uNormal, uv).rgb * 2.0 - 1.0;
+      vec3 nTex = uUseMaps > 0.5 ? (texture2D(uNormal, uv).rgb * 2.0 - 1.0) : vec3(0.0, 0.0, 1.0);
       vec3 worldN = normalize(horizLeft * nTex.x + worldUp * nTex.y + horizIn * nTex.z);
 
-      // Subtle 4-tap depth cavity AO so corners, folds, and under-furniture hold realistic shadow depth
-      vec2 texel = vec2(1.0 / 2816.0, 1.0 / 1408.0) * 3.0;
-      float dAvg = 0.25 * (
-        texture2D(uDepth, uv + vec2(texel.x, 0.0)).r +
-        texture2D(uDepth, uv - vec2(texel.x, 0.0)).r +
-        texture2D(uDepth, uv + vec2(0.0, texel.y)).r +
-        texture2D(uDepth, uv - vec2(0.0, texel.y)).r
-      );
-      float cavityAO = clamp(1.0 - max(0.0, dAvg - depth) * 7.5, 0.52, 1.0);
+      // Subtle 4-tap depth cavity AO when real depth map is active
+      float cavityAO = 1.0;
+      if (uUseMaps > 0.5) {
+        vec2 texel = vec2(1.0 / 2816.0, 1.0 / 1408.0) * 3.0;
+        float dAvg = 0.25 * (
+          texture2D(uDepth, uv + vec2(texel.x, 0.0)).r +
+          texture2D(uDepth, uv - vec2(texel.x, 0.0)).r +
+          texture2D(uDepth, uv + vec2(0.0, texel.y)).r +
+          texture2D(uDepth, uv - vec2(0.0, texel.y)).r
+        );
+        cavityAO = clamp(1.0 - max(0.0, dAvg - depth) * 7.5, 0.52, 1.0);
+      }
 
-      // Balanced room ambient so the focused green orb illuminates only a localized pocket
-      vec3 linearCol = albedo * mix(1.02, 0.24, uMouseActive) * cavityAO;
+      // Balanced room ambient (lighter dimming when running without real depth/normal maps)
+      float dimAmbient = uUseMaps > 0.5 ? 0.24 : 0.62;
+      vec3 linearCol = albedo * mix(1.02, dimAmbient, uMouseActive) * cavityAO;
 
       float orbCoreMask = 0.0;
       float orbHaloMask = 0.0;
@@ -212,25 +256,23 @@
       if (uMouseActive > 0.005) {
         vec3 rdMouse = ndcToRay(uMouse);
         vec2 uvMouse = rayToUv(rdMouse);
-        float depthMouse = texture2D(uDepth, uvMouse).r;
+        float depthMouse = uUseMaps > 0.5 ? texture2D(uDepth, uvMouse).r : 0.55;
 
         // 3D floating orbital point-light hovering closer to the hovered surface for tight illumination
         float distSurfaceM = depthToDist(depthMouse);
         float distOrb = max(0.36, distSurfaceM - 0.28);
         vec3 posOrb = rdMouse * distOrb;
 
-        // Omnidirectional 3D vector from surface to floating orb
         vec3 toOrb = posOrb - posF;
         float d = length(toOrb);
         vec3 L = toOrb / max(d, 0.0001);
         vec3 V = -rd;
 
-        // Tighter, more localized inverse-square falloff (does not flood the whole zone)
         float atten = 1.0 / (1.0 + 4.4 * d * d + 7.2 * d * d * d * d);
 
-        // 24-step jittered soft-penumbra raymarched shadows (continuous shadows, zero ghost copies)
+        // 24-step jittered soft-penumbra raymarched shadows (only when real depth map is enabled)
         float shadow = 1.0;
-        if (d > 0.04 && d < 2.2) {
+        if (uUseMaps > 0.5 && d > 0.04 && d < 2.2) {
           float jitter = ign(gl_FragCoord.xy);
           float vis = 1.0;
           for (int i = 0; i < 24; i++) {
@@ -248,7 +290,6 @@
           shadow = clamp(vis, 0.04, 1.0);
         }
 
-        // Rough matte Oren-Nayar diffuse (no plastic specular) + subtle cloth micro-sheen
         float rawNdl = dot(worldN, L);
         float diffuse = orenNayar(worldN, L, V, 0.88);
         float selfShadow = smoothstep(-0.08, 0.28, rawNdl);
@@ -258,9 +299,9 @@
         float fabricSheen = pow(1.0 - ndv, 3.2) * max(rawNdl, 0.0) * 0.08;
 
         vec3 orbColor = vec3(0.46, 1.0, 0.10);
-        vec3 direct = albedo * orbColor * (diffuse * 1.72 + fabricSheen) * atten * finalShadow;
+        float directGain = uUseMaps > 0.5 ? 1.72 : 0.85;
+        vec3 direct = albedo * orbColor * (diffuse * directGain + fabricSheen) * atten * finalShadow;
 
-        // Subtle localized GI bounce (keeps light intimate and focused around the orb)
         float giAtten = 1.0 / (1.0 + 1.25 * d * d);
         float wrapNdl = max(0.0, (rawNdl + 0.72) / 1.72);
         vec3 hemiTint = mix(vec3(0.14, 0.30, 0.05), vec3(0.08, 0.18, 0.08), worldN.y * 0.5 + 0.5);
@@ -268,7 +309,6 @@
 
         linearCol += (direct + giBounce) * uMouseActive;
 
-        // Smaller depth-occluded floating 3D orb sphere
         float tClosest = dot(posOrb, rd);
         if (tClosest > 0.0 && tClosest < distF + 0.04) {
           vec3 closestPt = rd * tClosest;
@@ -278,7 +318,6 @@
         }
       }
 
-      // Tone-map room first, then blend luminous green orb so its center stays rich green (never pure white)
       vec3 mapped = acesToneMap(linearCol);
       vec3 finalSrgb = pow(mapped, vec3(1.0 / 2.2));
 
@@ -301,7 +340,7 @@
     return s;
   }
 
-  let uYawL, uPitchL, uFovL, uAspectL, uMouseL, uMouseActiveL, glReady = false;
+  let uYawL, uPitchL, uFovL, uAspectL, uMouseL, uMouseActiveL, uBandHalfLatL, uUseMapsL, glReady = false;
   function initWebGL() {
     if (!gl) return;
     const prog = gl.createProgram();
@@ -323,7 +362,25 @@
     uAspectL = gl.getUniformLocation(prog, "uAspect");
     uMouseL = gl.getUniformLocation(prog, "uMouse");
     uMouseActiveL = gl.getUniformLocation(prog, "uMouseActive");
+    uBandHalfLatL = gl.getUniformLocation(prog, "uBandHalfLat");
+    uUseMapsL = gl.getUniformLocation(prog, "uUseMaps");
 
+    gl.uniform1f(uBandHalfLatL, bandHalfLat);
+    gl.uniform1f(uUseMapsL, useMaps ? 1.0 : 0.0);
+
+    const bindDummyTex = (unit, name, r, g, b) => {
+      const tex = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([r, g, b]));
+      gl.uniform1i(gl.getUniformLocation(prog, name), unit);
+    };
+
+    const requiredCount = useMaps ? 3 : 1;
     let loaded = 0;
     const loadTex = (unit, name, src) => {
       const tex = gl.createTexture();
@@ -332,20 +389,25 @@
         gl.activeTexture(gl.TEXTURE0 + unit);
         gl.bindTexture(gl.TEXTURE_2D, tex);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
         gl.uniform1i(gl.getUniformLocation(prog, name), unit);
-        if (++loaded === 3) glReady = true;
+        if (++loaded === requiredCount) glReady = true;
       };
       img.src = src;
     };
 
     loadTex(0, "uColor", DATA.assets.roomColor);
-    loadTex(1, "uNormal", DATA.assets.roomNormal);
-    loadTex(2, "uDepth", DATA.assets.roomDepth);
+    if (useMaps) {
+      loadTex(1, "uNormal", DATA.assets.roomNormal);
+      loadTex(2, "uDepth", DATA.assets.roomDepth);
+    } else {
+      bindDummyTex(1, "uNormal", 128, 128, 255);
+      bindDummyTex(2, "uDepth", 140, 140, 140);
+    }
   }
   initWebGL();
 
@@ -362,7 +424,7 @@
     if (OS.getCurrentView() === "room" && glReady) {
       if (!dragging) {
         yaw += velYaw;
-        pitch = Math.max(-1.28, Math.min(1.28, pitch + velPitch));
+        pitch = Math.max(-maxPitch, Math.min(maxPitch, pitch + velPitch));
         velYaw *= 0.88;
         velPitch *= 0.88;
       }
@@ -443,7 +505,7 @@
     const dAlpha = ((e.alpha - gyroBaseAlpha + 540) % 360) - 180;
     yaw = baseYaw - dAlpha * (PI / 180);
     const betaAdj = (e.beta - 82) * (PI / 180);
-    pitch = Math.max(-1.25, Math.min(1.25, betaAdj));
+    pitch = Math.max(-maxPitch, Math.min(maxPitch, betaAdj));
   }
 
   async function toggleGyro() {
