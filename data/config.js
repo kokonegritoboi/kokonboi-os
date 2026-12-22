@@ -1,20 +1,22 @@
 window.KOKO_DATA = {
   assets: {
-    roomColor: "assets/room/color.jpg?v=3",
+    roomColor: "assets/room/color.jpg?v=4",
     roomNormal: "assets/room/normal.jpg?v=3",
-    roomDepth: "assets/room/depth.jpg?v=3"
+    roomDepth: "assets/room/depth.jpg?v=3",
+    useMaps: false, // Cambiar a true cuando se suban los nuevos normal.jpg y depth.jpg del loft
+    bandHalfLatDeg: 45 // Panorámica 4:1 (360°×90°); cambiar a 90 si se expande a 2:1
   },
   initialCamera: {
-    yawTargetU: 0.435, // Apunta al escritorio / monitor
-    pitch: -0.06,
-    fovDeg: 76
+    yawTargetU: 0.495, // Apunta al centro del loft (cama suspendida, pósters y sofá verde)
+    pitch: -0.02,
+    fovDeg: 72
   },
   hotspots: [
-    { label: "PC // KOKO OS", u: 0.435, v: 0.545, action: "os" },
-    { label: "PIZARRA // GRAFFITI", u: 0.852, v: 0.515, action: "graffiti" },
-    { label: "ARTE & CUADROS", u: 0.935, v: 0.505, action: "content" },
-    { label: "AUDIO // BEATS", u: 0.112, v: 0.545, action: "player" },
-    { label: "PROPIO // POSTER", u: 0.553, v: 0.475, action: "propio" }
+    { label: "PC // KOKO OS", u: 0.212, v: 0.585, action: "os" },
+    { label: "PROPIO // ARCHIVE", u: 0.285, v: 0.545, action: "propio" },
+    { label: "ARTE & CUADROS", u: 0.448, v: 0.545, action: "content" },
+    { label: "AUDIO // BEATS", u: 0.648, v: 0.575, action: "player" },
+    { label: "PIZARRA // GRAFFITI", u: 0.760, v: 0.710, action: "graffiti" }
   ],
   profile: {
     name: "Oscar Eduardo Contreras Casique",
