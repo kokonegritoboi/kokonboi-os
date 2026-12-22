@@ -1,4 +1,4 @@
-// KOKO OS — True 360° WebGL Room (2:1 Full Sphere + 4:1 Seamless Pole-Gradient Band) + Oren-Nayar GI + 24-Step Shadows + Orbital Light + Gyro + VR
+// KOKO OS — True 360° WebGL Room (Day/Light & Night/Dark Theme Crossfade + 4:1 Pure-Black Pole Vignette + Oren-Nayar GI + 24-Step Shadows + Orbital Light + Gyro + VR)
 (function () {
   const DATA = window.KOKO_DATA;
   const OS = window.KokoOS;
@@ -7,6 +7,7 @@
   const gl = glCanvas.getContext("webgl", { antialias: false, powerPreference: "high-performance" });
   const hsLayer = document.getElementById("hotspots");
   const anglesEl = document.getElementById("room-angles");
+  const themeBtn = document.getElementById("theme-btn");
   const gyroBtn = document.getElementById("gyro-btn");
   const vrBtn = document.getElementById("vr-btn");
   const vrOverlay = document.getElementById("vr-overlay");
@@ -14,10 +15,43 @@
   const PI = Math.PI;
   const TWO_PI = Math.PI * 2;
   const useMaps = DATA.assets.useMaps !== false;
+  const hasNightTex = Boolean(DATA.assets.roomColorNight);
   const bandHalfLatDeg = DATA.assets.bandHalfLatDeg || 90;
   const bandHalfLat = (bandHalfLatDeg * PI) / 180;
   const maxPitch = bandHalfLatDeg < 80 ? 0.72 : 1.28;
   const baseYaw = (DATA.initialCamera.yawTargetU - 0.5) * TWO_PI;
+
+  // Theme controller ("dark" = Night loft illuminated by orb, "light" = Day loft)
+  let currentTheme = DATA.assets.defaultTheme || "dark";
+  try {
+    const saved = localStorage.getItem("koko_theme");
+    if (saved === "dark" || saved === "light") currentTheme = saved;
+  } catch (_) {}
+
+  let targetNightMix = currentTheme === "dark" && hasNightTex ? 1.0 : 0.0;
+  let nightMix = targetNightMix;
+
+  function applyTheme(theme, persist = true) {
+    currentTheme = theme === "light" ? "light" : "dark";
+    targetNightMix = currentTheme === "dark" && hasNightTex ? 1.0 : 0.0;
+    document.documentElement.dataset.theme = currentTheme;
+    if (themeBtn) {
+      themeBtn.textContent = currentTheme === "dark" ? "☾ NOCHE" : "☀ DÍA";
+      themeBtn.classList.toggle("btn-accent", currentTheme === "light");
+    }
+    if (persist) {
+      try { localStorage.setItem("koko_theme", currentTheme); } catch (_) {}
+    }
+    window.dispatchEvent(new CustomEvent("koko:themechange", { detail: { theme: currentTheme } }));
+  }
+
+  window.KokoTheme = {
+    get: () => currentTheme,
+    set: (t) => applyTheme(t, true),
+    toggle: () => applyTheme(currentTheme === "dark" ? "light" : "dark", true)
+  };
+  applyTheme(currentTheme, false);
+  if (themeBtn) themeBtn.addEventListener("click", () => window.KokoTheme.toggle());
 
   let yaw = baseYaw;
   let pitch = Math.max(-maxPitch, Math.min(maxPitch, DATA.initialCamera.pitch));
@@ -120,7 +154,8 @@
   const fsSrc = `
     precision highp float;
     varying vec2 vNdc;
-    uniform sampler2D uColor;
+    uniform sampler2D uColorDay;
+    uniform sampler2D uColorNight;
     uniform sampler2D uDepth;
     uniform sampler2D uNormal;
     uniform float uYaw;
@@ -131,6 +166,7 @@
     uniform float uMouseActive;
     uniform float uBandHalfLat;
     uniform float uUseMaps;
+    uniform float uNightMix;
     const float PI = 3.14159265359;
     const float TWO_PI = 6.28318530718;
 
@@ -190,11 +226,16 @@
       vec2 uv = rayToUv(rd);
 
       float bandVis = getBandVisibility(rd);
-      vec3 colSrgb = texture2D(uColor, uv).rgb;
-      vec3 albedo = pow(max(colSrgb, vec3(0.0001)), vec3(2.2));
-      float depth = uUseMaps > 0.5 ? texture2D(uDepth, uv).r : 0.55;
+      vec3 daySrgb = texture2D(uColorDay, uv).rgb;
+      vec3 nightSrgb = texture2D(uColorNight, uv).rgb;
+      vec3 dayLin = pow(max(daySrgb, vec3(0.0001)), vec3(2.2));
+      vec3 nightLin = pow(max(nightSrgb, vec3(0.0001)), vec3(2.2));
 
-      // 3D surface point from inverse-depth map
+      // Blended base albedo for ambient + lifted night reflectance so the green orb reveals rich colors in dark mode
+      vec3 baseAmbientAlbedo = mix(dayLin, nightLin, uNightMix);
+      vec3 litAlbedo = mix(dayLin, min(nightLin * 3.8, vec3(0.95)), uNightMix);
+
+      float depth = uUseMaps > 0.5 ? texture2D(uDepth, uv).r : 0.55;
       float distF = depthToDist(depth);
       vec3 posF = rd * distF;
 
@@ -220,9 +261,12 @@
         cavityAO = clamp(1.0 - max(0.0, dAvg - depth) * 7.5, 0.52, 1.0);
       }
 
-      // Balanced room ambient (lighter dimming when running without real depth/normal maps)
-      float dimAmbient = uUseMaps > 0.5 ? 0.24 : 0.62;
-      vec3 linearCol = albedo * mix(1.02, dimAmbient, uMouseActive) * cavityAO;
+      // Theme-aware ambient:
+      // Day (light): bright idle room (1.02), dims moderately (0.28) with orb.
+      // Night (dark): moody low-key idle room (0.48), drops to deep near-black night (0.045) so the green orb is the true light source.
+      float idleAmbient = mix(1.02, 0.48, uNightMix);
+      float orbAmbient = uUseMaps > 0.5 ? mix(0.28, 0.045, uNightMix) : mix(0.62, 0.14, uNightMix);
+      vec3 linearCol = baseAmbientAlbedo * mix(idleAmbient, orbAmbient, uMouseActive) * cavityAO;
 
       float orbCoreMask = 0.0;
       float orbHaloMask = 0.0;
@@ -232,7 +276,6 @@
         vec2 uvMouse = rayToUv(rdMouse);
         float depthMouse = uUseMaps > 0.5 ? texture2D(uDepth, uvMouse).r : 0.55;
 
-        // 3D floating orbital point-light hovering closer to the hovered surface for tight illumination
         float distSurfaceM = depthToDist(depthMouse);
         float distOrb = max(0.36, distSurfaceM - 0.28);
         vec3 posOrb = rdMouse * distOrb;
@@ -242,9 +285,9 @@
         vec3 L = toOrb / max(d, 0.0001);
         vec3 V = -rd;
 
-        float atten = 1.0 / (1.0 + 4.4 * d * d + 7.2 * d * d * d * d);
+        float atten = 1.0 / (1.0 + 4.0 * d * d + 6.5 * d * d * d * d);
 
-        // 24-step jittered soft-penumbra raymarched shadows (only when real depth map is enabled)
+        // 24-step jittered soft-penumbra raymarched shadows
         float shadow = 1.0;
         if (uUseMaps > 0.5 && d > 0.04 && d < 2.2) {
           float jitter = ign(gl_FragCoord.xy);
@@ -261,25 +304,26 @@
               vis *= (1.0 - hit * 0.32);
             }
           }
-          shadow = clamp(vis, 0.04, 1.0);
+          shadow = clamp(vis, 0.03, 1.0);
         }
 
         float rawNdl = dot(worldN, L);
         float diffuse = orenNayar(worldN, L, V, 0.88);
         float selfShadow = smoothstep(-0.08, 0.28, rawNdl);
-        float finalShadow = shadow * mix(0.20, 1.0, selfShadow);
+        float finalShadow = shadow * mix(0.16, 1.0, selfShadow);
 
         float ndv = max(dot(worldN, V), 0.0);
-        float fabricSheen = pow(1.0 - ndv, 3.2) * max(rawNdl, 0.0) * 0.08;
+        float fabricSheen = pow(1.0 - ndv, 3.2) * max(rawNdl, 0.0) * 0.09;
 
-        vec3 orbColor = vec3(0.46, 1.0, 0.10);
-        float directGain = uUseMaps > 0.5 ? 1.72 : 0.85;
-        vec3 direct = albedo * orbColor * (diffuse * directGain + fabricSheen) * atten * finalShadow;
+        // Slightly crisper, brighter green-white core illumination in dark mode so objects pop out of the darkness
+        vec3 orbColor = mix(vec3(0.46, 1.0, 0.10), vec3(0.52, 1.0, 0.18), uNightMix);
+        float directGain = uUseMaps > 0.5 ? mix(1.65, 2.35, uNightMix) : 0.95;
+        vec3 direct = litAlbedo * orbColor * (diffuse * directGain + fabricSheen) * atten * finalShadow;
 
-        float giAtten = 1.0 / (1.0 + 1.25 * d * d);
+        float giAtten = 1.0 / (1.0 + 1.35 * d * d);
         float wrapNdl = max(0.0, (rawNdl + 0.72) / 1.72);
         vec3 hemiTint = mix(vec3(0.14, 0.30, 0.05), vec3(0.08, 0.18, 0.08), worldN.y * 0.5 + 0.5);
-        vec3 giBounce = albedo * (orbColor * wrapNdl * 0.24 + hemiTint * 0.14) * giAtten * cavityAO;
+        vec3 giBounce = litAlbedo * (orbColor * wrapNdl * 0.22 + hemiTint * 0.10) * giAtten * cavityAO;
 
         linearCol += (direct + giBounce) * uMouseActive;
 
@@ -288,7 +332,7 @@
           vec3 closestPt = rd * tClosest;
           float distToOrb = length(closestPt - posOrb);
           orbCoreMask = exp(-distToOrb * distToOrb * 1850.0) * uMouseActive;
-          orbHaloMask = exp(-distToOrb * distToOrb * 190.0) * 0.26 * uMouseActive;
+          orbHaloMask = exp(-distToOrb * distToOrb * 190.0) * mix(0.26, 0.34, uNightMix) * uMouseActive;
         }
       }
 
@@ -315,7 +359,7 @@
     return s;
   }
 
-  let uYawL, uPitchL, uFovL, uAspectL, uMouseL, uMouseActiveL, uBandHalfLatL, uUseMapsL, glReady = false;
+  let uYawL, uPitchL, uFovL, uAspectL, uMouseL, uMouseActiveL, uBandHalfLatL, uUseMapsL, uNightMixL, glReady = false;
   function initWebGL() {
     if (!gl) return;
     const prog = gl.createProgram();
@@ -339,9 +383,11 @@
     uMouseActiveL = gl.getUniformLocation(prog, "uMouseActive");
     uBandHalfLatL = gl.getUniformLocation(prog, "uBandHalfLat");
     uUseMapsL = gl.getUniformLocation(prog, "uUseMaps");
+    uNightMixL = gl.getUniformLocation(prog, "uNightMix");
 
     gl.uniform1f(uBandHalfLatL, bandHalfLat);
     gl.uniform1f(uUseMapsL, useMaps ? 1.0 : 0.0);
+    gl.uniform1f(uNightMixL, nightMix);
 
     const bindDummyTex = (unit, name, r, g, b) => {
       const tex = gl.createTexture();
@@ -355,7 +401,7 @@
       gl.uniform1i(gl.getUniformLocation(prog, name), unit);
     };
 
-    const requiredCount = useMaps ? 3 : 1;
+    const requiredCount = 1 + (hasNightTex ? 1 : 0) + (useMaps ? 2 : 0);
     let loaded = 0;
     const loadTex = (unit, name, src) => {
       const tex = gl.createTexture();
@@ -375,7 +421,12 @@
       img.src = src;
     };
 
-    loadTex(0, "uColor", DATA.assets.roomColor);
+    loadTex(0, "uColorDay", DATA.assets.roomColor);
+    if (hasNightTex) {
+      loadTex(3, "uColorNight", DATA.assets.roomColorNight);
+    } else {
+      bindDummyTex(3, "uColorNight", 32, 32, 32);
+    }
     if (useMaps) {
       loadTex(1, "uNormal", DATA.assets.roomNormal);
       loadTex(2, "uDepth", DATA.assets.roomDepth);
@@ -407,6 +458,7 @@
       orbNdcX += (mouseNdcX - orbNdcX) * 0.24;
       orbNdcY += (mouseNdcY - orbNdcY) * 0.24;
       orbActive += (targetOrbActive - orbActive) * 0.14;
+      nightMix += (targetNightMix - nightMix) * 0.08;
 
       const tanHalfFov = Math.tan((fovDeg * PI / 180) * 0.5);
       const aspect = vrMode
@@ -415,6 +467,7 @@
 
       gl.uniform2f(uMouseL, orbNdcX, orbNdcY);
       gl.uniform1f(uMouseActiveL, vrMode ? 0.0 : orbActive);
+      gl.uniform1f(uNightMixL, nightMix);
 
       if (vrMode) {
         const hw = Math.floor(glCanvas.width * 0.5);
