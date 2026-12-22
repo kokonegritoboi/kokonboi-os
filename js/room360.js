@@ -236,7 +236,7 @@
       // Subtle 4-tap depth cavity AO when real depth map is active
       float cavityAO = 1.0;
       if (uUseMaps > 0.5) {
-        vec2 texel = vec2(1.0 / 2816.0, 1.0 / 1408.0) * 3.0;
+        vec2 texel = vec2(1.0 / 4096.0, 1.0 / 1024.0) * 3.0;
         float dAvg = 0.25 * (
           texture2D(uDepth, uv + vec2(texel.x, 0.0)).r +
           texture2D(uDepth, uv - vec2(texel.x, 0.0)).r +
