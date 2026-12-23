@@ -16,7 +16,7 @@ window.KOKO_DATA = {
   hotspots: [
     { label: "PC // KOKO OS", u: 0.2102, v: 0.528, action: "os" },
     { label: "ARTE & CUADROS", u: 0.448, v: 0.545, action: "content" },
-    { label: "TV // RUNNER", u: 0.648, v: 0.575, action: "runner" },
+    { label: "TV // RUNNER", u: 0.6454, v: 0.495, action: "runner" },
     { label: "VENTANA // DÍA·NOCHE", u: 0.805, v: 0.440, action: "theme" }
   ],
   profile: {

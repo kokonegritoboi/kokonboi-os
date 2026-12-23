@@ -403,11 +403,19 @@ let smoothTiltZ = 0;
 let pokeBounce = 0;
 let orbIntensity = 0.94;
 
-// PC Monitor possession state (dive into screen -> animated eyes only -> exit)
-const PC_UV = { u: 0.2102, v: 0.5825 };
-const PC_GLASS_DIST = 1.375;
-const PC_FRONT_POS = uvDistToWorld(PC_UV.u, PC_UV.v, 1.12);
-const PC_GLASS_POS = uvDistToWorld(PC_UV.u, PC_UV.v, PC_GLASS_DIST);
+// Screen possession state (PC monitor & TV: dive into screen -> animated eyes only -> exit)
+const POSSESS_TARGETS = {
+  pc: {
+    front: uvDistToWorld(0.2102, 0.5825, 1.12),
+    glass: uvDistToWorld(0.2102, 0.5825, 1.375)
+  },
+  tv: {
+    front: uvDistToWorld(0.6454, 0.5752, 1.48),
+    glass: uvDistToWorld(0.6454, 0.5752, 1.80)
+  }
+};
+let possessTarget = "pc"; // "pc" | "tv"
+let lastPossessTarget = "tv";
 let possessPhase = "none"; // "none" | "approach" | "enter" | "inside" | "exit"
 let possessTimer = 0;
 let possessCooldown = 8.0; // First dive shortly after loading
@@ -418,8 +426,18 @@ let possessBlink = 0; // 0 = open, 1 = closed
 let possessBlinkTimer = 1.2;
 let possessHappy = 0;
 
-function triggerPossess() {
+function getPossessCoords() {
+  return POSSESS_TARGETS[possessTarget] || POSSESS_TARGETS.pc;
+}
+
+function triggerPossess(target) {
   if (possessPhase !== "none") return;
+  if (target === "pc" || target === "tv") {
+    possessTarget = target;
+  } else {
+    possessTarget = lastPossessTarget === "pc" ? "tv" : "pc";
+  }
+  lastPossessTarget = possessTarget;
   if (customizerOpen) toggleCustomizer(false);
   possessPhase = "approach";
   possessTimer = 0;
@@ -581,6 +599,7 @@ function renderCustomizer() {
     <div class="av-cust-foot">
       <button class="av-action-btn" id="av-poke-btn" type="button">Saludar</button>
       <button class="av-action-btn" id="av-possess-btn" type="button">Ir al PC</button>
+      <button class="av-action-btn" id="av-possess-tv-btn" type="button">Ir a la TV</button>
       <button class="av-action-btn av-action-primary" id="av-done-btn" type="button">Listo</button>
     </div>
   `;
@@ -588,7 +607,8 @@ function renderCustomizer() {
   customizerEl.querySelector("#av-cust-close").addEventListener("click", () => toggleCustomizer(false));
   customizerEl.querySelector("#av-done-btn").addEventListener("click", () => toggleCustomizer(false));
   customizerEl.querySelector("#av-poke-btn").addEventListener("click", triggerPoke);
-  customizerEl.querySelector("#av-possess-btn").addEventListener("click", triggerPossess);
+  customizerEl.querySelector("#av-possess-btn").addEventListener("click", () => triggerPossess("pc"));
+  customizerEl.querySelector("#av-possess-tv-btn").addEventListener("click", () => triggerPossess("tv"));
 
   customizerEl.querySelector("#av-name-input").addEventListener("input", e => applyName(e.target.value));
   customizerEl.querySelector("#av-show-name").addEventListener("change", e => {
@@ -684,7 +704,7 @@ function step(now, dt, cam) {
     pokeBounce = Math.max(0, pokeBounce - clampedDt * 3.6);
   }
 
-  // Autonomous flight & PC monitor possession state machine
+  // Autonomous flight & screen possession state machine (PC / TV)
   let possessScaleMul = 1.0;
   let possessOpacityMul = 1.0;
   let possessLightBoost = 1.0;
@@ -698,10 +718,12 @@ function step(now, dt, cam) {
     }
     vel[0] *= 0.86; vel[1] *= 0.86; vel[2] *= 0.86;
   } else if (possessPhase === "approach") {
+    const pCoords = getPossessCoords();
+    const frontPos = pCoords.front;
     possessTimer += clampedDt;
-    const dx = PC_FRONT_POS[0] - pos[0];
-    const dy = PC_FRONT_POS[1] - pos[1];
-    const dz = PC_FRONT_POS[2] - pos[2];
+    const dx = frontPos[0] - pos[0];
+    const dy = frontPos[1] - pos[1];
+    const dz = frontPos[2] - pos[2];
     const dFront = Math.hypot(dx, dy, dz);
     const stiffness = 2.6 * cfg.speed * cfg.speed;
     const damping = 2.8 * cfg.speed;
@@ -724,14 +746,17 @@ function step(now, dt, cam) {
       vel[0] = vel[1] = vel[2] = 0;
     }
   } else if (possessPhase === "enter") {
+    const pCoords = getPossessCoords();
+    const frontPos = pCoords.front;
+    const glassPos = pCoords.glass;
     const dur = 0.62;
     possessTimer += clampedDt;
     const t = Math.min(1, possessTimer / dur);
     const easeIn = t * t * t;
     possessProgress = t;
-    pos[0] = PC_FRONT_POS[0] + (PC_GLASS_POS[0] - PC_FRONT_POS[0]) * easeIn;
-    pos[1] = PC_FRONT_POS[1] + (PC_GLASS_POS[1] - PC_FRONT_POS[1]) * easeIn;
-    pos[2] = PC_FRONT_POS[2] + (PC_GLASS_POS[2] - PC_FRONT_POS[2]) * easeIn;
+    pos[0] = frontPos[0] + (glassPos[0] - frontPos[0]) * easeIn;
+    pos[1] = frontPos[1] + (glassPos[1] - frontPos[1]) * easeIn;
+    pos[2] = frontPos[2] + (glassPos[2] - frontPos[2]) * easeIn;
     possessScaleMul = Math.max(0.04, 1.0 - easeIn * 0.94);
     possessOpacityMul = Math.max(0, 1.0 - t * 1.15);
     possessLightBoost = 1.0 - easeIn * 0.85;
@@ -747,17 +772,18 @@ function step(now, dt, cam) {
       possessHappy = 0;
     }
   } else if (possessPhase === "inside") {
+    const glassPos = getPossessCoords().glass;
     const dur = 5.4;
     possessTimer += clampedDt;
     possessProgress = Math.min(1, possessTimer / dur);
-    pos[0] = PC_GLASS_POS[0];
-    pos[1] = PC_GLASS_POS[1];
-    pos[2] = PC_GLASS_POS[2];
+    pos[0] = glassPos[0];
+    pos[1] = glassPos[1];
+    pos[2] = glassPos[2];
     possessScaleMul = 0.0;
     possessOpacityMul = 0.0;
-    possessLightBoost = 0.0; // The monitor light takes over in the avatar's color
+    possessLightBoost = 0.0; // The screen light takes over in the avatar's color
 
-    // Animated eyes inside the monitor
+    // Animated eyes inside the screen
     possessEyeMoveTimer -= clampedDt;
     if (possessEyeMoveTimer <= 0) {
       possessEyeMoveTimer = 0.65 + Math.random() * 0.85;
@@ -791,6 +817,9 @@ function step(now, dt, cam) {
       }
     }
   } else if (possessPhase === "exit") {
+    const pCoords = getPossessCoords();
+    const frontPos = pCoords.front;
+    const glassPos = pCoords.glass;
     const dur = 0.68;
     possessTimer += clampedDt;
     const t = Math.min(1, possessTimer / dur);
@@ -799,8 +828,9 @@ function step(now, dt, cam) {
     const easeOut = 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
     const outPos = Math.max(0, Math.min(1.08, easeOut));
     possessProgress = t;
-    pos[0] = PC_GLASS_POS[0] + (PC_FRONT_POS[0] - PC_GLASS_POS[0]) * outPos;
-    pos[1] = PC_GLASS_POS[1] + (PC_FRONT_POS[1] - PC_GLASS_POS[1]) * outPos;
+    pos[0] = glassPos[0] + (frontPos[0] - glassPos[0]) * outPos;
+    pos[1] = glassPos[1] + (frontPos[1] - glassPos[1]) * outPos;
+    pos[2] = glassPos[2] + (frontPos[2] - glassPos[2]) * outPos;
     possessScaleMul = Math.max(0.05, Math.min(1.18, easeOut));
     possessOpacityMul = Math.min(1, t * 1.45);
     possessLightBoost = t;
@@ -953,6 +983,7 @@ function step(now, dt, cam) {
     intensity: orbIntensity,
     visible: visible && clipResult.anyVisible && possessOpacityMul > 0.05,
     possession: {
+      target: possessTarget,
       phase: possessPhase,
       progress: possessProgress,
       ripple: possessRipple,
