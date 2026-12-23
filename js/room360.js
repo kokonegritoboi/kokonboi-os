@@ -66,7 +66,7 @@
   let pitch = Math.max(-maxPitch, Math.min(maxPitch, DATA.initialCamera.pitch));
   let fovDeg = DATA.initialCamera.fovDeg;
   let velYaw = 0, velPitch = 0;
-  let dragging = false, lastX = 0, lastY = 0;
+  let dragging = false, lastX = 0, lastY = 0, downX = 0, downY = 0, downTime = 0;
   let vrMode = false, gyroEnabled = false, gyroBaseAlpha = null;
   let orbActive = 0;
 
@@ -139,6 +139,9 @@
     dragging = true;
     lastX = e.clientX;
     lastY = e.clientY;
+    downX = e.clientX;
+    downY = e.clientY;
+    downTime = performance.now();
     velYaw = 0;
     velPitch = 0;
     updateCursorNdc(e);
@@ -161,7 +164,40 @@
     pitch = Math.max(-maxPitch, Math.min(maxPitch, pitch + velPitch));
   });
 
-  const endDrag = () => { dragging = false; };
+  function screenPxToUv(clientX, clientY) {
+    const rect = glCanvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const ndcX = ((clientX - rect.left) / rect.width) * 2.0 - 1.0;
+    const ndcY = 1.0 - ((clientY - rect.top) / rect.height) * 2.0;
+    const tanHalfFov = Math.tan((fovDeg * PI / 180) * 0.5);
+    const aspect = rect.width / rect.height;
+    let dx = ndcX * aspect * tanHalfFov;
+    let dy = ndcY * tanHalfFov;
+    let dz = -1.0;
+    const il = 1.0 / Math.hypot(dx, dy, dz);
+    dx *= il; dy *= il; dz *= il;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const d1x = dx, d1y = cp * dy - sp * dz, d1z = sp * dy + cp * dz;
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    const rdx = cy * d1x - sy * d1z;
+    const rdy = d1y;
+    const rdz = sy * d1x + cy * d1z;
+    const lon = Math.atan2(rdx, -rdz);
+    const lat = Math.asin(Math.max(-1.0, Math.min(1.0, rdy)));
+    const u = lon / TWO_PI + 0.5;
+    const v = 0.5 - lat / (2.0 * bandHalfLat);
+    return { u: u - Math.floor(u), v };
+  }
+  const endDrag = (e) => {
+    const wasTap = dragging && e && Math.hypot(e.clientX - downX, e.clientY - downY) < 7 && (performance.now() - downTime) < 350;
+    dragging = false;
+    if (wasTap && !vrMode && OS.getCurrentView() === "room") {
+      const hit = screenPxToUv(e.clientX, e.clientY);
+      if (hit && hit.u >= 0.1987 && hit.u <= 0.2217 && hit.v >= 0.5570 && hit.v <= 0.6080) {
+        OS.switchView("os");
+      }
+    }
+  };
   roomView.addEventListener("pointerup", endDrag);
   roomView.addEventListener("pointercancel", endDrag);
   roomView.addEventListener("pointerleave", () => {
@@ -192,6 +228,10 @@
     uniform sampler2D uColorNight;
     uniform sampler2D uDepth;
     uniform sampler2D uNormal;
+    uniform sampler2D uPcScreen;
+    uniform float uPcTime;
+    uniform vec3 uPcPos;
+    uniform vec3 uPcFwd;
     uniform float uYaw;
     uniform float uPitch;
     uniform float uTanHalfFov;
@@ -350,12 +390,48 @@
         }
       }
 
+      // Dynamic PC monitor emissive light illuminating the desk, keyboard, chair, and surrounding wall
+      {
+        vec3 toPc = uPcPos - posF;
+        float dPc = length(toPc);
+        vec3 LPc = toPc / max(dPc, 0.0001);
+        float frontFacing = smoothstep(-0.22, 0.55, dot(-LPc, uPcFwd));
+        float pcPulse = 0.94 + 0.06 * sin(uPcTime * 1.8);
+        float pcAtten = (1.0 / (1.0 + 7.2 * dPc * dPc + 16.0 * dPc * dPc * dPc * dPc)) * frontFacing;
+        float pcNdl = max(dot(worldN, LPc), 0.0);
+        float pcWrap = max(0.0, (dot(worldN, LPc) + 0.45) / 1.45);
+        vec3 pcGlowCol = mix(vec3(0.83, 0.96, 0.46), vec3(0.72, 0.94, 0.86), 0.35 + 0.25 * sin(uPcTime * 0.65));
+        float pcStrength = mix(0.45, 1.85, uNightMix) * pcPulse;
+        linearCol += litAlbedo * pcGlowCol * (pcNdl * 0.78 + pcWrap * 0.22) * pcAtten * pcStrength;
+      }
+
       vec3 mapped = acesToneMap(linearCol);
       vec3 finalSrgb = pow(mapped, vec3(1.0 / 2.2));
       vec3 orbHaloCol = uOrbColor * 0.85;
       vec3 orbCoreCol = min(uOrbColor + vec3(0.18), vec3(1.0));
       finalSrgb = clamp(finalSrgb + orbHaloCol * orbHaloMask, 0.0, 1.0);
       finalSrgb = mix(finalSrgb, orbCoreCol, clamp(orbCoreMask * 0.90, 0.0, 0.90));
+
+      // Always-on live KOKO OS desktop mapped directly onto the iMac monitor perspective quad
+      float pcU0 = 0.19873;
+      float pcU1 = 0.22168;
+      if (uv.x >= pcU0 && uv.x <= pcU1) {
+        float sx = (uv.x - pcU0) / (pcU1 - pcU0);
+        float pcVTop = mix(0.55762, 0.55859, sx);
+        float pcVBot = mix(0.60547, 0.60742, sx);
+        if (uv.y >= pcVTop && uv.y <= pcVBot) {
+          float sy = (uv.y - pcVTop) / (pcVBot - pcVTop);
+          vec2 scrUv = vec2(sx, sy);
+          vec3 scrCol = texture2D(uPcScreen, scrUv).rgb;
+          // Subtle glass sheen + backlit glow boost
+          float edgeX = smoothstep(0.0, 0.025, sx) * smoothstep(1.0, 0.975, sx);
+          float edgeY = smoothstep(0.0, 0.04, sy) * smoothstep(1.0, 0.96, sy);
+          float scrMask = edgeX * edgeY;
+          float sheen = pow(clamp(1.0 - (sx * 0.65 + sy * 0.55), 0.0, 1.0), 3.0) * 0.08;
+          vec3 litScr = clamp(scrCol * mix(1.06, 1.18, uNightMix) + vec3(sheen), 0.0, 1.0);
+          finalSrgb = mix(finalSrgb, litScr, scrMask * 0.97);
+        }
+      }
 
       finalSrgb *= bandVis;
       gl_FragColor = vec4(finalSrgb, 1.0);
@@ -372,7 +448,7 @@
     return s;
   }
 
-  let uYawL, uPitchL, uFovL, uAspectL, uOrbPosL, uOrbColorL, uMouseActiveL, uBandHalfLatL, uUseMapsL, uNightMixL, glReady = false;
+  let uYawL, uPitchL, uFovL, uAspectL, uOrbPosL, uOrbColorL, uMouseActiveL, uBandHalfLatL, uUseMapsL, uNightMixL, uPcTimeL, uPcPosL, uPcFwdL, pcTex = null, pcCanvas = null, pcCtx = null, lastPcDraw = 0, glReady = false;
   function initWebGL() {
     if (!gl) return;
     const prog = gl.createProgram();
@@ -398,6 +474,31 @@
     uBandHalfLatL = gl.getUniformLocation(prog, "uBandHalfLat");
     uUseMapsL = gl.getUniformLocation(prog, "uUseMaps");
     uNightMixL = gl.getUniformLocation(prog, "uNightMix");
+    uPcTimeL = gl.getUniformLocation(prog, "uPcTime");
+    uPcPosL = gl.getUniformLocation(prog, "uPcPos");
+    uPcFwdL = gl.getUniformLocation(prog, "uPcFwd");
+
+    // Monitor world position (slightly in front of the glass at u=0.2102, v=0.5825, dist=1.34)
+    const pcDir = uvToDir(0.2102, 0.5825);
+    gl.uniform3f(uPcPosL, pcDir[0] * 1.34, pcDir[1] * 1.34, pcDir[2] * 1.34);
+    gl.uniform3f(uPcFwdL, -pcDir[0], -pcDir[1], -pcDir[2]);
+
+    // Offscreen 512x288 live mini KOKO OS desktop canvas (TEXTURE4)
+    pcCanvas = document.createElement("canvas");
+    pcCanvas.width = 512;
+    pcCanvas.height = 288;
+    pcCtx = pcCanvas.getContext("2d");
+    pcTex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, pcTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    drawPcScreenCanvas();
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pcCanvas);
+    gl.uniform1i(gl.getUniformLocation(prog, "uPcScreen"), 4);
 
     gl.uniform1f(uBandHalfLatL, bandHalfLat);
     gl.uniform1f(uUseMapsL, useMaps ? 1.0 : 0.0);
@@ -479,6 +580,140 @@
   window.addEventListener("resize", resizeRoom);
   resizeRoom();
 
+  function drawPcScreenCanvas() {
+    if (!pcCtx || !pcCanvas) return;
+    const W = pcCanvas.width, H = pcCanvas.height;
+    const isLight = currentTheme === "light";
+
+    // Wallpaper gradient matching KOKO OS theme
+    const bg = pcCtx.createLinearGradient(0, 0, W, H);
+    if (isLight) {
+      bg.addColorStop(0, "#e4e8ee");
+      bg.addColorStop(0.5, "#cfd6e0");
+      bg.addColorStop(1, "#eaeef3");
+    } else {
+      bg.addColorStop(0, "#0b0d12");
+      bg.addColorStop(0.5, "#151a24");
+      bg.addColorStop(1, "#090b10");
+    }
+    pcCtx.fillStyle = bg;
+    pcCtx.fillRect(0, 0, W, H);
+
+    // Soft ambient lime/mint wallpaper blobs
+    const g1 = pcCtx.createRadialGradient(W * 0.25, H * 0.3, 0, W * 0.25, H * 0.3, 180);
+    g1.addColorStop(0, isLight ? "rgba(212,246,91,0.42)" : "rgba(212,246,91,0.28)");
+    g1.addColorStop(1, "rgba(0,0,0,0)");
+    pcCtx.fillStyle = g1;
+    pcCtx.fillRect(0, 0, W, H);
+
+    const g2 = pcCtx.createRadialGradient(W * 0.78, H * 0.62, 0, W * 0.78, H * 0.62, 160);
+    g2.addColorStop(0, isLight ? "rgba(139,230,213,0.35)" : "rgba(139,230,213,0.24)");
+    g2.addColorStop(1, "rgba(0,0,0,0)");
+    pcCtx.fillStyle = g2;
+    pcCtx.fillRect(0, 0, W, H);
+
+    // Subtle wallpaper grid
+    pcCtx.strokeStyle = isLight ? "rgba(15,18,23,0.06)" : "rgba(255,255,255,0.055)";
+    pcCtx.lineWidth = 1;
+    for (let x = 0; x < W; x += 28) {
+      pcCtx.beginPath(); pcCtx.moveTo(x, 0); pcCtx.lineTo(x, H); pcCtx.stroke();
+    }
+    for (let y = 0; y < H; y += 28) {
+      pcCtx.beginPath(); pcCtx.moveTo(0, y); pcCtx.lineTo(W, y); pcCtx.stroke();
+    }
+
+    // Left column mini app icons
+    const leftColors = ["#fb923c", "#38bdf8", "#a855f7", "#e5e7eb", "#34d399", "#1f2937"];
+    leftColors.forEach((col, i) => {
+      const ix = 22 + (i >= 4 ? 40 : 0);
+      const iy = 22 + (i % 4) * 50;
+      pcCtx.fillStyle = col;
+      pcCtx.beginPath();
+      pcCtx.roundRect(ix, iy, 28, 28, 8);
+      pcCtx.fill();
+      pcCtx.fillStyle = isLight ? "rgba(15,18,23,0.28)" : "rgba(255,255,255,0.22)";
+      pcCtx.fillRect(ix + 2, iy + 32, 24, 4);
+    });
+
+    // Right column AI icons (Gemini, Claude, Muse) + Trash
+    const rightIcons = [
+      { y: 22, c: "#1e293b" },
+      { y: 72, c: "#f5e6d3" },
+      { y: 122, c: "#e5e7eb" },
+      { y: 196, c: "rgba(255,255,255,0.28)" }
+    ];
+    rightIcons.forEach(it => {
+      pcCtx.fillStyle = it.c;
+      pcCtx.beginPath();
+      pcCtx.roundRect(W - 50, it.y, 28, 28, 8);
+      pcCtx.fill();
+    });
+
+    // Centered KOKO Acid Lime 2x2 clock squircle with live ticking analog hands
+    const d = new Date();
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    const ss = d.getSeconds();
+    const sq = 132, sx = (W - sq) * 0.5, sy = (H - sq) * 0.5 - 16;
+    pcCtx.save();
+    pcCtx.beginPath();
+    pcCtx.roundRect(sx, sy, sq, sq, 30);
+    pcCtx.fillStyle = "#d4f65b";
+    pcCtx.fill();
+    pcCtx.clip();
+
+    // Stretched 2x2 digits
+    pcCtx.fillStyle = "#0b0d09";
+    pcCtx.font = "900 54px 'Unbounded', 'Plus Jakarta Sans', sans-serif";
+    pcCtx.textAlign = "center";
+    pcCtx.textBaseline = "middle";
+    const coords = [
+      [hh[0], sx + sq * 0.27, sy + sq * 0.26],
+      [hh[1], sx + sq * 0.73, sy + sq * 0.26],
+      [mm[0], sx + sq * 0.27, sy + sq * 0.74],
+      [mm[1], sx + sq * 0.73, sy + sq * 0.74]
+    ];
+    coords.forEach(([ch, cx, cy]) => {
+      pcCtx.save();
+      pcCtx.translate(cx, cy);
+      pcCtx.scale(1.04, 1.48);
+      pcCtx.fillText(ch, 0, 2);
+      pcCtx.restore();
+    });
+
+    // White overlaid analog hands
+    const ocx = sx + sq * 0.5, ocy = sy + sq * 0.5;
+    const hAng = (((d.getHours() % 12) + d.getMinutes() / 60) * 30 - 90) * (PI / 180);
+    const mAng = ((d.getMinutes() + ss / 60) * 6 - 90) * (PI / 180);
+    pcCtx.strokeStyle = "#ffffff";
+    pcCtx.lineCap = "round";
+    pcCtx.lineWidth = 4;
+    pcCtx.beginPath(); pcCtx.moveTo(ocx, ocy); pcCtx.lineTo(ocx + Math.cos(hAng) * 34, ocy + Math.sin(hAng) * 34); pcCtx.stroke();
+    pcCtx.lineWidth = 2.8;
+    pcCtx.beginPath(); pcCtx.moveTo(ocx, ocy); pcCtx.lineTo(ocx + Math.cos(mAng) * 48, ocy + Math.sin(mAng) * 48); pcCtx.stroke();
+    pcCtx.fillStyle = "#ffffff";
+    pcCtx.beginPath(); pcCtx.arc(ocx, ocy, 4, 0, TWO_PI); pcCtx.fill();
+    pcCtx.restore();
+
+    // Bottom Liquid Glass Dock pill
+    const dockW = 166, dockH = 34, dx = (W - dockW) * 0.5, dy = H - 46;
+    pcCtx.fillStyle = isLight ? "rgba(255,255,255,0.68)" : "rgba(20,24,32,0.72)";
+    pcCtx.strokeStyle = isLight ? "rgba(255,255,255,0.9)" : "rgba(255,255,255,0.22)";
+    pcCtx.lineWidth = 1.5;
+    pcCtx.beginPath();
+    pcCtx.roundRect(dx, dy, dockW, dockH, 14);
+    pcCtx.fill();
+    pcCtx.stroke();
+    const dCols = ["#17191f", "#8be6d5", "#e5e7eb", "#d4f65b"];
+    dCols.forEach((c, idx) => {
+      const ix = dx + 14 + idx * 36 + (idx === 3 ? 6 : 0);
+      pcCtx.fillStyle = c;
+      pcCtx.beginPath();
+      pcCtx.roundRect(ix, dy + 6, 22, 22, 7);
+      pcCtx.fill();
+    });
+  }
+
   function renderRoom() {
     if (OS.getCurrentView() === "room" && glReady) {
       if (!dragging) {
@@ -519,6 +754,14 @@
       gl.uniform3f(uOrbColorL, orbCol[0], orbCol[1], orbCol[2]);
       gl.uniform1f(uMouseActiveL, vrMode ? 0.0 : orbActive);
       gl.uniform1f(uNightMixL, nightMix);
+      gl.uniform1f(uPcTimeL, nowMs * 0.001);
+      if (pcTex && pcCanvas && nowMs - lastPcDraw > 500) {
+        lastPcDraw = nowMs;
+        drawPcScreenCanvas();
+        gl.activeTexture(gl.TEXTURE4);
+        gl.bindTexture(gl.TEXTURE_2D, pcTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pcCanvas);
+      }
 
       if (vrMode) {
         const hw = Math.floor(glCanvas.width * 0.5);
