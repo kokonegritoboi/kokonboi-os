@@ -1,4 +1,4 @@
-/* Avatar v3: clean floating nametag, zero distortion, saved indicator */
+/* Avatar v3/v6: repo SVG stage masking, clean floating nametag, zero distortion, scrollable 25-shape grid */
 .koko-avatar {
   display: flex;
   flex-direction: column;
@@ -8,7 +8,19 @@
   animation: none !important;
   filter: none !important;
 }
-.koko-avatar-svg {
+.koko-avatar-stage {
+  width: 88px;
+  height: 88px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  mask-size: 100% 100%;
+  -webkit-mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+  -webkit-mask-repeat: no-repeat;
+  pointer-events: none;
+}
+.koko-avatar-stage svg {
   width: 84px;
   height: 84px;
   display: block;
@@ -35,6 +47,11 @@
   pointer-events: none;
 }
 .koko-avatar-name.hidden { display: none; }
+.av-shape-grid-scroll {
+  max-height: 126px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
 .av-name-row {
   display: flex;
   align-items: center;

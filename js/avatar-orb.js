@@ -1,8 +1,9 @@
-// KOKO OS — Real grok-bot-avatar-engine (MIT) + TRUE Per-Pixel Depth Clipping (v5)
-// Uses the original repo renderer (./vendor/avatar-engine/index.mjs), editable name,
+// KOKO OS — Authentic RongleCat/grok-bot-avatar-engine (MIT) + TRUE Per-Pixel Depth Clipping (v6)
+// Dynamically loads ALL official SHAPES (25), COLORS, and pinnedColor directly from
+// ./vendor/avatar-engine/index.mjs while keeping autonomous 3D flight, editable name,
 // reliable localStorage persistence, distortion-free uniform perspective scaling,
 // and real-time 56x56 per-pixel depth-map silhouette clipping against room objects (depth.jpg).
-import { createAvatar } from "./vendor/avatar-engine/index.mjs";
+import { createAvatar, SHAPES, COLORS, pinnedColor } from "./vendor/avatar-engine/index.mjs";
 
 const PI = Math.PI;
 const TWO_PI = Math.PI * 2;
@@ -10,8 +11,11 @@ const STORAGE_KEY = "koko_avatar_cfg_v2";
 const BOX_CSS_PX = 88;
 const MASK_RES = 56; // 56x56 = 3136 ray-reprojected samples per frame
 
-// Verified shapes supported by RongleCat/grok-bot-avatar-engine
-const SHAPE_POOL = ["sparkle", "blob", "star", "gem", "cloud", "clover", "hex"];
+// Read official shapes directly from the repo engine (fallback list only if undefined)
+const SHAPE_POOL = Array.isArray(SHAPES) && SHAPES.length > 0
+  ? [...SHAPES]
+  : ["sparkle", "blob", "star", "gem", "cloud", "clover", "hex"];
+
 const SHAPE_LABELS = {
   sparkle: "Sparkle",
   blob: "Blob",
@@ -19,18 +23,64 @@ const SHAPE_LABELS = {
   gem: "Gema",
   cloud: "Nube",
   clover: "Trébol",
-  hex: "Hex"
+  hex: "Hex",
+  heart: "Corazón",
+  flower: "Flor",
+  squircle: "Squircle",
+  sphere: "Esfera",
+  circle: "Círculo",
+  teardrop: "Gota",
+  drop: "Gota",
+  ghost: "Fantasma",
+  pumpkin: "Calabaza",
+  diamond: "Diamante",
+  triangle: "Triángulo",
+  pentagon: "Pentágono",
+  octagon: "Octágono",
+  pill: "Píldora",
+  bean: "Frijol",
+  pebble: "Guijarro",
+  leaf: "Hoja",
+  bolt: "Rayo",
+  shield: "Escudo",
+  sun: "Sol",
+  moon: "Luna"
 };
 
+function formatShapeLabel(id) {
+  if (SHAPE_LABELS[id]) return SHAPE_LABELS[id];
+  return String(id)
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[-_]+/g, " ")
+    .replace(/\b\w/g, c => c.toUpperCase());
+}
+
+// Merge KOKO Acid Lime first + official repo COLORS table
 const COLOR_PRESETS = [
   { name: "Acid Lime", hex: "#d4f65b" },
-  { name: "Mint", hex: "#8be6d5" },
-  { name: "Electric", hex: "#7c9eff" },
-  { name: "Coral", hex: "#ff6b6b" },
-  { name: "Amber", hex: "#ffd166" },
-  { name: "Pink", hex: "#f472b6" },
-  { name: "White", hex: "#f4f6f8" }
+  ...(Array.isArray(COLORS)
+    ? COLORS.map(c => ({
+        name: c.label || c.id || c.value,
+        hex: typeof c.value === "string" && c.value.startsWith("#") ? c.value.toLowerCase() : null
+      })).filter(c => c.hex && /^#[0-9a-f]{6}$/i.test(c.hex))
+    : [
+        { name: "Mint", hex: "#8be6d5" },
+        { name: "Electric", hex: "#7c9eff" },
+        { name: "Coral", hex: "#ff6b6b" },
+        { name: "Amber", hex: "#ffd166" },
+        { name: "Pink", hex: "#f472b6" },
+        { name: "White", hex: "#f4f6f8" }
+      ])
 ];
+// Deduplicate hex colors
+const UNIQUE_COLORS = [];
+const seenHex = new Set();
+for (const c of COLOR_PRESETS) {
+  if (!seenHex.has(c.hex)) {
+    seenHex.add(c.hex);
+    UNIQUE_COLORS.push(c);
+  }
+}
 
 const MOOD_POOL = [
   { id: "idle", label: "Relax" },
@@ -59,7 +109,7 @@ const LOFT_WAYPOINTS = [
 const DEFAULT_CFG = {
   name: "KOKO",
   showName: true,
-  shape: "sparkle",
+  shape: SHAPE_POOL.includes("sparkle") ? "sparkle" : SHAPE_POOL[0],
   color: "#d4f65b",
   scale: 1.0,
   speed: 1.0,
@@ -102,6 +152,16 @@ function saveCfg() {
   } catch (_) {}
 }
 
+function getEffectiveColorHex() {
+  try {
+    const pinned = typeof pinnedColor === "function" ? pinnedColor(cfg.shape) : null;
+    if (typeof pinned === "string" && /^#[0-9a-fA-F]{6}$/.test(pinned)) {
+      return pinned.toLowerCase();
+    }
+  } catch (_) {}
+  return cfg.color;
+}
+
 function hexToRgbNorm(hex) {
   const h = (hex || "#d4f65b").replace("#", "");
   const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16);
@@ -121,7 +181,7 @@ const avatarEl = document.getElementById("koko-avatar");
 const openCustomBtn = document.getElementById("avatar-custom-btn");
 const customizerEl = document.getElementById("avatar-customizer");
 
-let orbColorRgb = hexToRgbNorm(cfg.color);
+let orbColorRgb = hexToRgbNorm(getEffectiveColorHex());
 let avatarCtrl = null;
 let stageEl = null;
 let nameTagEl = null;
@@ -147,14 +207,14 @@ function mountAvatar() {
   avatarEl.style.height = `${BOX_CSS_PX}px`;
   avatarEl.innerHTML = `
     <div class="koko-avatar-name ${cfg.showName ? "" : "hidden"}" id="koko-avatar-name">${escapeHtml(cfg.name)}</div>
-    <div class="koko-avatar-stage" id="koko-avatar-stage" style="width:${BOX_CSS_PX}px;height:${BOX_CSS_PX}px;display:flex;align-items:center;justify-content:center;mask-size:100% 100%;-webkit-mask-size:100% 100%;mask-repeat:no-repeat;-webkit-mask-repeat:no-repeat;"></div>
+    <div class="koko-avatar-stage" id="koko-avatar-stage"></div>
   `;
   nameTagEl = avatarEl.querySelector("#koko-avatar-name");
   stageEl = avatarEl.querySelector("#koko-avatar-stage");
 
   avatarCtrl = createAvatar(stageEl, {
     shape: cfg.shape,
-    color: cfg.color,
+    color: getEffectiveColorHex(),
     state: currentAnimState,
     size: 84,
     id: "koko-orb-avatar",
@@ -295,7 +355,6 @@ function applyPerPixelDepthMask(cam, screenPxX, screenPxY, perspScale, avatarDis
 
   const topVisible = topCount > 0 ? (topSum / topCount) > 0.35 : true;
   if (fullyOpaqueSamples === totalSamples) {
-    // Fully unoccluded: skip mask encoding for zero overhead
     stageEl.style.webkitMaskImage = "none";
     stageEl.style.maskImage = "none";
     return { anyVisible: true, topVisible: true };
@@ -366,9 +425,10 @@ function flashSavedBadge() {
 function applyColor(hex) {
   if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return;
   cfg.color = hex.toLowerCase();
-  orbColorRgb = hexToRgbNorm(cfg.color);
+  const eff = getEffectiveColorHex();
+  orbColorRgb = hexToRgbNorm(eff);
   if (avatarCtrl) {
-    try { avatarCtrl.setColor(cfg.color); } catch (_) { mountAvatar(); }
+    try { avatarCtrl.setColor(eff); } catch (_) { mountAvatar(); }
   }
   updateAvatarGlow();
   saveCfg();
@@ -377,9 +437,17 @@ function applyColor(hex) {
 function applyShape(shape) {
   if (!SHAPE_POOL.includes(shape)) return;
   cfg.shape = shape;
+  const eff = getEffectiveColorHex();
+  orbColorRgb = hexToRgbNorm(eff);
   if (avatarCtrl) {
-    try { avatarCtrl.setBody(shape); } catch (_) { mountAvatar(); }
+    try {
+      avatarCtrl.setBody(shape);
+      avatarCtrl.setColor(eff);
+    } catch (_) {
+      mountAvatar();
+    }
   }
+  updateAvatarGlow();
   saveCfg();
 }
 
@@ -405,11 +473,12 @@ function triggerPoke() {
 
 function renderCustomizer() {
   if (!customizerEl) return;
+  const colorLocked = typeof pinnedColor === "function" && Boolean(pinnedColor(cfg.shape));
   customizerEl.innerHTML = `
     <div class="av-cust-head">
       <div>
         <strong>Personalizar Avatar <span id="av-saved-badge" class="av-saved-badge">Guardado</span></strong>
-        <span>Motor original del repo, luz 3D y recorte real</span>
+        <span>${SHAPE_POOL.length} formas del repo · recorte real 3D</span>
       </div>
       <button class="av-cust-close" id="av-cust-close" type="button" aria-label="Cerrar">×</button>
     </div>
@@ -426,19 +495,19 @@ function renderCustomizer() {
     </div>
 
     <div class="av-cust-section">
-      <label class="av-cust-label">Forma</label>
-      <div class="av-shape-grid">
+      <label class="av-cust-label">Forma (${SHAPE_POOL.length} originales del repo)</label>
+      <div class="av-shape-grid av-shape-grid-scroll">
         ${SHAPE_POOL.map(s => `
-          <button class="av-pill-btn ${cfg.shape === s ? "active" : ""}" data-av-shape="${s}" type="button">${SHAPE_LABELS[s]}</button>
+          <button class="av-pill-btn ${cfg.shape === s ? "active" : ""}" data-av-shape="${s}" type="button">${escapeHtml(formatShapeLabel(s))}</button>
         `).join("")}
       </div>
     </div>
 
     <div class="av-cust-section">
-      <label class="av-cust-label">Color del cuerpo y luz 3D</label>
+      <label class="av-cust-label">Color del cuerpo y luz 3D ${colorLocked ? "(fijo en esta forma)" : ""}</label>
       <div class="av-color-row">
-        ${COLOR_PRESETS.map(c => `
-          <button class="av-swatch ${cfg.color === c.hex ? "active" : ""}" data-av-color="${c.hex}" style="background:${c.hex}" title="${c.name}" type="button"></button>
+        ${UNIQUE_COLORS.slice(0, 12).map(c => `
+          <button class="av-swatch ${cfg.color === c.hex ? "active" : ""}" data-av-color="${c.hex}" style="background:${c.hex}" title="${escapeHtml(c.name)}" type="button"></button>
         `).join("")}
         <label class="av-color-picker-wrap" title="Elegir cualquier color">
           <input type="color" id="av-color-input" value="${cfg.color}" />
@@ -661,7 +730,6 @@ function step(now, dt, cam) {
       const targetTilt = customizerOpen ? 0 : Math.max(-10, Math.min(10, vx1 * 18));
       smoothTiltZ += (targetTilt - smoothTiltZ) * Math.min(1, clampedDt * 6.5);
 
-      // Gentle gaze towards flight vector via repo engine's native gaze()
       gazeTimer -= clampedDt;
       if (gazeTimer <= 0 && avatarCtrl) {
         gazeTimer = 0.08;
