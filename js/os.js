@@ -188,7 +188,7 @@
 
   // ===== Freely Draggable Desktop Tool Icons (persisted in localStorage) =====
   const deskIcons = Array.from(document.querySelectorAll(".desk-icon"));
-  const POS_KEY = "koko_desk_pos_v4";
+  const POS_KEY = "koko_desk_pos_v5";
   let savedPos = {};
   try {
     savedPos = JSON.parse(localStorage.getItem(POS_KEY) || "{}") || {};
@@ -198,11 +198,16 @@
     return el.dataset.tool || el.dataset.open || ("icon_" + idx);
   }
 
+  const RIGHT_SIDE_AI = ["Gemini", "Claude", "Muse"];
   function defaultIconPos(key, idx) {
     if (key === "trash") {
       return { x: Math.max(24, window.innerWidth - 118), y: Math.max(24, window.innerHeight - 190) };
     }
-    const colH = Math.max(1, Math.floor((window.innerHeight - 230) / 108));
+    const aiIdx = RIGHT_SIDE_AI.indexOf(key);
+    if (aiIdx !== -1) {
+      return { x: Math.max(24, window.innerWidth - 118), y: 28 + aiIdx * 106 };
+    }
+    const colH = Math.max(1, Math.floor((window.innerHeight - 180) / 106));
     const col = Math.floor(idx / colH);
     const row = idx % colH;
     return { x: 24 + col * 108, y: 28 + row * 106 };
@@ -223,6 +228,13 @@
   }
 
   function clampDesktopIcons() {
+    if (window.innerWidth <= 640) {
+      deskIcons.forEach(el => {
+        el.style.left = "";
+        el.style.top = "";
+      });
+      return;
+    }
     deskIcons.forEach((el, idx) => {
       const k = iconKey(el, idx);
       const p = savedPos[k] || defaultIconPos(k, idx);
@@ -236,7 +248,14 @@
     let dragging = false, moved = false;
     let startX = 0, startY = 0, origX = 0, origY = 0;
 
+    icon.addEventListener("click", () => {
+      if (window.innerWidth <= 640) {
+        openIconTarget(icon);
+      }
+    });
+
     icon.addEventListener("pointerdown", e => {
+      if (window.innerWidth <= 640) return;
       if (e.button !== 0 && e.pointerType === "mouse") return;
       e.stopPropagation();
       dragging = true;
