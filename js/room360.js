@@ -479,6 +479,7 @@
       let orbPos = [Math.sin(yaw) * 1.15, Math.sin(pitch) * 1.15, -Math.cos(yaw) * 1.15];
       let orbCol = [0.83, 0.96, 0.36];
       let lightStrength = 0.94;
+      let orbVisible = false;
       if (window.KokoAvatarOrb) {
         const av = window.KokoAvatarOrb.step(nowMs, dtSec, {
           yaw, pitch, aspect, tanHalfFov, vrMode, viewActive: true,
@@ -487,6 +488,7 @@
         if (av.worldPos) orbPos = av.worldPos;
         if (av.colorRgb) orbCol = av.colorRgb;
         lightStrength = av.intensity;
+        orbVisible = Boolean(av.visible);
       }
       orbActive += (lightStrength - orbActive) * 0.14;
 
@@ -525,6 +527,33 @@
 
       const cy = Math.cos(-yaw), sy = Math.sin(-yaw);
       const cp = Math.cos(-pitch), sp = Math.sin(-pitch);
+      const vw = roomView.clientWidth || window.innerWidth;
+      const vh = roomView.clientHeight || window.innerHeight;
+
+      // Project avatar orb to screen space so overlapping zone labels fade out cleanly
+      let orbScreenOk = false;
+      let orbPxX = 0, orbPxY = 0, orbRadiusPx = 46;
+      if (orbVisible && !vrMode) {
+        const ox1 = cy * orbPos[0] - sy * orbPos[2];
+        const oz1 = sy * orbPos[0] + cy * orbPos[2];
+        const oy2 = cp * orbPos[1] - sp * oz1;
+        const oz2 = sp * orbPos[1] + cp * oz1;
+        if (oz2 < -0.25) {
+          const oCamDist = -oz2;
+          const oNdcX = (ox1 / oCamDist) / (aspect * tanHalfFov);
+          const oNdcY = (oy2 / oCamDist) / tanHalfFov;
+          if (Math.abs(oNdcX) <= 1.25 && Math.abs(oNdcY) <= 1.25) {
+            orbScreenOk = true;
+            orbPxX = (oNdcX * 0.5 + 0.5) * vw;
+            orbPxY = (0.5 - oNdcY * 0.5) * vh;
+            const cfgScale = (window.KokoAvatarOrb && window.KokoAvatarOrb.getConfig)
+              ? (window.KokoAvatarOrb.getConfig().scale || 1)
+              : 1;
+            const perspScale = Math.max(0.36, Math.min(2.0, (1.26 / Math.max(0.48, oCamDist)) * cfgScale));
+            orbRadiusPx = 44 * perspScale;
+          }
+        }
+      }
 
       hsEls.forEach(h => {
         const [wx, wy, wz] = h.dir;
@@ -541,9 +570,30 @@
           if (Math.abs(ndcX) > 1.05 || Math.abs(ndcY) > 1.05) {
             h.el.style.display = "none";
           } else {
+            const hsPxX = (ndcX * 0.5 + 0.5) * vw;
+            const hsPxY = (0.5 - ndcY * 0.5) * vh;
             h.el.style.display = "inline-flex";
             h.el.style.left = ((ndcX * 0.5 + 0.5) * 100) + "%";
             h.el.style.top = ((0.5 - ndcY * 0.5) * 100) + "%";
+            if (!h.el.style.transition) {
+              h.el.style.transition = "opacity 0.22s ease";
+            }
+            if (orbScreenOk) {
+              const dx = Math.abs(hsPxX - orbPxX);
+              const dy = Math.abs(hsPxY - orbPxY);
+              const hitX = dx < (orbRadiusPx + 82);
+              const hitY = dy < (orbRadiusPx + 42);
+              if (hitX && hitY) {
+                h.el.style.opacity = "0";
+                h.el.style.pointerEvents = "none";
+              } else {
+                h.el.style.opacity = "1";
+                h.el.style.pointerEvents = "auto";
+              }
+            } else {
+              h.el.style.opacity = "1";
+              h.el.style.pointerEvents = "auto";
+            }
           }
         }
       });
