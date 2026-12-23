@@ -420,6 +420,7 @@
             const dctx = dc.getContext("2d");
             dctx.drawImage(img, 0, 0, 512, 128);
             const px = dctx.getImageData(0, 0, 512, 128).data;
+            window.__KOKO_DEPTH_CACHE__ = { px, w: 512, h: 128 };
             if (window.KokoAvatarOrb && window.KokoAvatarOrb.setDepthMap) {
               window.KokoAvatarOrb.setDepthMap(px, 512, 128);
             }
