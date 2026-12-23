@@ -17,6 +17,7 @@ window.KOKO_DATA = {
     { label: "PC // KOKO OS", u: 0.212, v: 0.585, action: "os" },
     { label: "PROPIO // ARCHIVE", u: 0.285, v: 0.545, action: "propio" },
     { label: "ARTE & CUADROS", u: 0.448, v: 0.545, action: "content" },
+    { label: "VENTANA // DÍA·NOCHE", u: 0.545, v: 0.465, action: "theme" },
     { label: "TV // RUNNER", u: 0.648, v: 0.575, action: "runner" },
     { label: "AUDIO // BEATS", u: 0.692, v: 0.605, action: "player" },
     { label: "CONTACTO", u: 0.760, v: 0.710, action: "contact" }
@@ -36,7 +37,7 @@ window.KOKO_DATA = {
     ],
     skills: [
       { name: "FL Studio", area: "Audio", level: 90, lime: true },
-      { name: "Affinity / Diseño", area: "Visual", level: 85, lime: false },
+      { name: "Affinity / Diseño", area: "Imagen", level: 85, lime: false },
       { name: "DaVinci Resolve", area: "Video", level: 82, lime: false },
       { name: "Next.js / TypeScript", area: "Dev", level: 80, lime: true },
       { name: "Supabase / Vercel", area: "Dev", level: 78, lime: false },
@@ -48,30 +49,115 @@ window.KOKO_DATA = {
     { title: "UuuUuuhh (Synth Loop)", meta: "KOKO NBOI · 108 BPM", freq: 220.0, step: 0.27, src: "" },
     { title: "RELAY-01 (Demo Pad)", meta: "KOKO OS · 122 BPM", freq: 146.8, step: 0.24, src: "" }
   ],
+  projects: [
+    {
+      title: "KOKO NBOI",
+      year: "2026–2027",
+      category: "audio",
+      tag: "AUDIO",
+      role: "Artista · Productor · Dir. Creativo",
+      tools: ["FL Studio", "DaVinci Resolve", "Affinity"],
+      desc: "Proyecto principal de R&B / Reggaetón alternativo, sesiones en vivo y dirección visual cruda.",
+      links: [{ label: "Instagram", url: "https://instagram.com/koko_nboi" }]
+    },
+    {
+      title: "Beats & Sesiones en Vivo",
+      year: "2026",
+      category: "audio",
+      tag: "AUDIO",
+      role: "FL Studio · OBS",
+      tools: ["FL Studio", "DaVinci Resolve"],
+      desc: "Producción de beats desde cero en vivo y archivo de ideas sonoras.",
+      links: []
+    },
+    {
+      title: "Reels & Dirección Visual",
+      year: "2026",
+      category: "video",
+      tag: "VIDEO",
+      role: "Guión · Edición · Color",
+      tools: ["DaVinci Resolve", "Blender"],
+      desc: "Piezas cortas con hooks ultra condensados, estética 35mm / CCTV y cámara abierta de estudio.",
+      links: []
+    },
+    {
+      title: "DEKO / 0 Absoluto",
+      year: "2026",
+      category: "imagen",
+      tag: "EVENTO",
+      role: "Concepto · Flyers · Visuales",
+      tools: ["Affinity", "Next.js", "Supabase"],
+      desc: "Experiencias y fiestas con identidad gráfica propia y ecosistema digital D3KO App.",
+      links: []
+    },
+    {
+      title: "Sistemas Gráficos & Flyers",
+      year: "2025–2026",
+      category: "imagen",
+      tag: "IMAGEN",
+      role: "Diseño Gráfico",
+      tools: ["Affinity", "Blender"],
+      desc: "Portadas, pósters, stickers modulares e identidad visual para música y eventos.",
+      links: []
+    },
+    {
+      title: "Vision XR Phone",
+      year: "2026",
+      category: "video",
+      tag: "APP / 3D",
+      role: "Web AR/VR · Interacción",
+      tools: ["Next.js", "Blender"],
+      desc: "Experimento web para replicar controles por gestos estilo Vision Pro usando visor genérico y teléfono.",
+      links: [{ label: "GitHub", url: "https://github.com/kokonegritoboi" }]
+    },
+    {
+      title: "Abi & Tobi App",
+      year: "2026",
+      category: "imagen",
+      tag: "APP",
+      role: "Next.js + Supabase",
+      tools: ["Next.js", "Supabase", "Affinity"],
+      desc: "App doméstica gamificada con rutinas y notificaciones Web Push reales.",
+      links: []
+    }
+  ],
+  toolsMeta: {
+    "FL Studio": { code: "DAW-01", subtitle: "Beats, loops, mezcla y proyectos de audio hechos en FL Studio." },
+    "DaVinci Resolve": { code: "NLE-02", subtitle: "Edición de reels, color 35mm/CCTV y visuales en DaVinci Resolve." },
+    "Affinity": { code: "GFX-03", subtitle: "Flyers, portadas, identidad gráfica y sistemas UI en Affinity." },
+    "Next.js": { code: "DEV-04", subtitle: "Apps web interactivas y portafolios desplegados con Next.js." },
+    "Supabase": { code: "DB-05", subtitle: "Bases de datos, auth y notificaciones en tiempo real con Supabase." },
+    "Blender": { code: "3D-06", subtitle: "Escenas 3D, renders espaciales y prototipos hechos en Blender." }
+  },
   folders: {
     propio: {
-      title: "PROPIO/", code: "DIR-01",
-      subtitle: "Proyectos personales, música, eventos y apps propias.",
+      title: "Proyectos",
+      code: "DIR-01",
+      subtitle: "Todos los proyectos activos de @koko_nboi.",
       items: [
-        { title: "KOKO NBOI", year: "2026–2027", tag: "AUDIO", tagCls: "", role: "Artista · Productor · Dir. Creativo", desc: "Proyecto principal de R&B / Reggaetón alternativo, sesiones en vivo y dirección visual cruda.", links: [{ label: "Instagram", url: "https://instagram.com/koko_nboi" }] },
-        { title: "DEKO / 0 Absoluto", year: "2026", tag: "EVENTO", tagCls: "tag-cyan", role: "Concepto · Flyers · Visuales", desc: "Experiencias y fiestas con identidad gráfica propia y ecosistema digital D3KO App.", links: [] },
-        { title: "Vision XR Phone", year: "2026", tag: "APP", tagCls: "tag-blue", role: "Web AR/VR · Interacción", desc: "Experimento web para replicar controles por gestos estilo Vision Pro usando visor genérico y teléfono.", links: [{ label: "GitHub", url: "https://github.com/kokonegritoboi" }] },
-        { title: "Abi & Tobi App", year: "2026", tag: "APP", tagCls: "tag-blue", role: "Next.js + Supabase", desc: "App doméstica gamificada con rutinas y notificaciones Web Push reales.", links: [] }
+        { title: "KOKO NBOI", year: "2026–2027", tag: "AUDIO", role: "Artista · Productor · Dir. Creativo", desc: "Proyecto principal de R&B / Reggaetón alternativo, sesiones en vivo y dirección visual cruda.", links: [{ label: "Instagram", url: "https://instagram.com/koko_nboi" }] },
+        { title: "DEKO / 0 Absoluto", year: "2026", tag: "EVENTO", role: "Concepto · Flyers · Visuales", desc: "Experiencias y fiestas con identidad gráfica propia y ecosistema digital D3KO App.", links: [] },
+        { title: "Vision XR Phone", year: "2026", tag: "APP", role: "Web AR/VR · Interacción", desc: "Experimento web para replicar controles por gestos estilo Vision Pro usando visor genérico y teléfono.", links: [{ label: "GitHub", url: "https://github.com/kokonegritoboi" }] },
+        { title: "Abi & Tobi App", year: "2026", tag: "APP", role: "Next.js + Supabase", desc: "App doméstica gamificada con rutinas y notificaciones Web Push reales.", links: [] }
       ]
     },
     content: {
-      title: "CONTENT/", code: "DIR-02",
+      title: "Video & Visuales",
+      code: "DIR-02",
       subtitle: "Edición de video, dirección visual, diseño y cuadros.",
       items: [
-        { title: "Reels & Dirección Visual", year: "2026", tag: "VIDEO", tagCls: "tag-cyan", role: "Guión · Edición · Color", desc: "Piezas cortas con hooks ultra condensados, estética 35mm / CCTV y cámara abierta de estudio.", links: [] },
-        { title: "Sistemas Gráficos & Flyers", year: "2025–2026", tag: "VISUAL", tagCls: "", role: "Diseño Gráfico", desc: "Portadas, pósters, stickers modulares e identidad visual para música y eventos.", links: [] },
-        { title: "Beats & Sesiones en Vivo", year: "2026", tag: "AUDIO", tagCls: "", role: "FL Studio · OBS", desc: "Producción de beats desde cero en vivo y archivo de ideas sonoras.", links: [] }
+        { title: "Reels & Dirección Visual", year: "2026", tag: "VIDEO", role: "Guión · Edición · Color", desc: "Piezas cortas con hooks ultra condensados, estética 35mm / CCTV y cámara abierta de estudio.", links: [] },
+        { title: "Sistemas Gráficos & Flyers", year: "2025–2026", tag: "IMAGEN", role: "Diseño Gráfico", desc: "Portadas, pósters, stickers modulares e identidad visual para música y eventos.", links: [] },
+        { title: "Beats & Sesiones en Vivo", year: "2026", tag: "AUDIO", role: "FL Studio · OBS", desc: "Producción de beats desde cero en vivo y archivo de ideas sonoras.", links: [] }
       ]
     },
     trash: {
-      title: "TRASH/", code: "DIR-99",
+      title: "Archivo",
+      code: "DIR-99",
       subtitle: "Demos descartadas, pruebas viejas y archivo.",
-      items: [{ title: "Prototipos & Bocetos V0", year: "2024–2026", tag: "SYS", tagCls: "", role: "Archivo", desc: "Ideas en pausa, experimentos fallidos y primeros bocetos visuales.", links: [] }]
+      items: [
+        { title: "Prototipos & Bocetos V0", year: "2024–2026", tag: "SYS", role: "Archivo", desc: "Ideas en pausa, experimentos fallidos y primeros bocetos visuales.", links: [] }
+      ]
     }
   }
 };
