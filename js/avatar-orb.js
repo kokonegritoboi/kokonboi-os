@@ -403,6 +403,29 @@ let smoothTiltZ = 0;
 let pokeBounce = 0;
 let orbIntensity = 0.94;
 
+// PC Monitor possession state (dive into screen -> animated eyes only -> exit)
+const PC_UV = { u: 0.2102, v: 0.5825 };
+const PC_GLASS_DIST = 1.375;
+const PC_FRONT_POS = uvDistToWorld(PC_UV.u, PC_UV.v, 1.12);
+const PC_GLASS_POS = uvDistToWorld(PC_UV.u, PC_UV.v, PC_GLASS_DIST);
+let possessPhase = "none"; // "none" | "approach" | "enter" | "inside" | "exit"
+let possessTimer = 0;
+let possessCooldown = 8.0; // First dive shortly after loading
+let possessEyeX = 0, possessEyeY = 0;
+let possessTargetEyeX = 0, possessTargetEyeY = 0;
+let possessEyeMoveTimer = 0.6;
+let possessBlink = 0; // 0 = open, 1 = closed
+let possessBlinkTimer = 1.2;
+let possessHappy = 0;
+
+function triggerPossess() {
+  if (possessPhase !== "none") return;
+  if (customizerOpen) toggleCustomizer(false);
+  possessPhase = "approach";
+  possessTimer = 0;
+  setAnimState("thinking");
+}
+
 function setAnimState(st) {
   if (!avatarCtrl || currentAnimState === st) return;
   currentAnimState = st;
@@ -557,6 +580,7 @@ function renderCustomizer() {
 
     <div class="av-cust-foot">
       <button class="av-action-btn" id="av-poke-btn" type="button">Saludar</button>
+      <button class="av-action-btn" id="av-possess-btn" type="button">Ir al PC</button>
       <button class="av-action-btn av-action-primary" id="av-done-btn" type="button">Listo</button>
     </div>
   `;
@@ -564,6 +588,7 @@ function renderCustomizer() {
   customizerEl.querySelector("#av-cust-close").addEventListener("click", () => toggleCustomizer(false));
   customizerEl.querySelector("#av-done-btn").addEventListener("click", () => toggleCustomizer(false));
   customizerEl.querySelector("#av-poke-btn").addEventListener("click", triggerPoke);
+  customizerEl.querySelector("#av-possess-btn").addEventListener("click", triggerPossess);
 
   customizerEl.querySelector("#av-name-input").addEventListener("input", e => applyName(e.target.value));
   customizerEl.querySelector("#av-show-name").addEventListener("change", e => {
@@ -659,8 +684,143 @@ function step(now, dt, cam) {
     pokeBounce = Math.max(0, pokeBounce - clampedDt * 3.6);
   }
 
-  // Continuous 3D autonomous flight
-  if (!customizerOpen) {
+  // Autonomous flight & PC monitor possession state machine
+  let possessScaleMul = 1.0;
+  let possessOpacityMul = 1.0;
+  let possessLightBoost = 1.0;
+  let possessProgress = 0.0;
+  let possessRipple = 0.0;
+
+  if (customizerOpen || vrMode) {
+    if (possessPhase !== "none") {
+      possessPhase = "none";
+      possessTimer = 0;
+    }
+    vel[0] *= 0.86; vel[1] *= 0.86; vel[2] *= 0.86;
+  } else if (possessPhase === "approach") {
+    possessTimer += clampedDt;
+    const dx = PC_FRONT_POS[0] - pos[0];
+    const dy = PC_FRONT_POS[1] - pos[1];
+    const dz = PC_FRONT_POS[2] - pos[2];
+    const dFront = Math.hypot(dx, dy, dz);
+    const stiffness = 2.6 * cfg.speed * cfg.speed;
+    const damping = 2.8 * cfg.speed;
+    const maxSpeed = 1.25 * cfg.speed;
+    vel[0] += (dx * stiffness - vel[0] * damping) * clampedDt;
+    vel[1] += (dy * stiffness - vel[1] * damping) * clampedDt;
+    vel[2] += (dz * stiffness - vel[2] * damping) * clampedDt;
+    const spd = Math.hypot(vel[0], vel[1], vel[2]);
+    if (spd > maxSpeed) {
+      const k = maxSpeed / spd;
+      vel[0] *= k; vel[1] *= k; vel[2] *= k;
+    }
+    pos[0] += vel[0] * clampedDt;
+    pos[1] += vel[1] * clampedDt;
+    pos[2] += vel[2] * clampedDt;
+
+    if (dFront < 0.095 || possessTimer > 4.5) {
+      possessPhase = "enter";
+      possessTimer = 0;
+      vel[0] = vel[1] = vel[2] = 0;
+    }
+  } else if (possessPhase === "enter") {
+    const dur = 0.62;
+    possessTimer += clampedDt;
+    const t = Math.min(1, possessTimer / dur);
+    const easeIn = t * t * t;
+    possessProgress = t;
+    pos[0] = PC_FRONT_POS[0] + (PC_GLASS_POS[0] - PC_FRONT_POS[0]) * easeIn;
+    pos[1] = PC_FRONT_POS[1] + (PC_GLASS_POS[1] - PC_FRONT_POS[1]) * easeIn;
+    pos[2] = PC_FRONT_POS[2] + (PC_GLASS_POS[2] - PC_FRONT_POS[2]) * easeIn;
+    possessScaleMul = Math.max(0.04, 1.0 - easeIn * 0.94);
+    possessOpacityMul = Math.max(0, 1.0 - t * 1.15);
+    possessLightBoost = 1.0 - easeIn * 0.85;
+    possessRipple = Math.sin(t * PI);
+    if (t >= 1) {
+      possessPhase = "inside";
+      possessTimer = 0;
+      possessEyeX = 0; possessEyeY = 0;
+      possessTargetEyeX = 0; possessTargetEyeY = 0;
+      possessEyeMoveTimer = 0.45;
+      possessBlink = 0;
+      possessBlinkTimer = 1.1;
+      possessHappy = 0;
+    }
+  } else if (possessPhase === "inside") {
+    const dur = 5.4;
+    possessTimer += clampedDt;
+    possessProgress = Math.min(1, possessTimer / dur);
+    pos[0] = PC_GLASS_POS[0];
+    pos[1] = PC_GLASS_POS[1];
+    pos[2] = PC_GLASS_POS[2];
+    possessScaleMul = 0.0;
+    possessOpacityMul = 0.0;
+    possessLightBoost = 0.0; // The monitor light takes over in the avatar's color
+
+    // Animated eyes inside the monitor
+    possessEyeMoveTimer -= clampedDt;
+    if (possessEyeMoveTimer <= 0) {
+      possessEyeMoveTimer = 0.65 + Math.random() * 0.85;
+      const roll = Math.random();
+      if (roll < 0.25) {
+        possessTargetEyeX = 0;
+        possessTargetEyeY = 0;
+      } else {
+        possessTargetEyeX = (Math.random() - 0.5) * 1.5;
+        possessTargetEyeY = (Math.random() - 0.5) * 0.72;
+      }
+      possessHappy = (possessTimer > 2.8 && Math.random() < 0.45) ? 1.0 : 0.0;
+    }
+    possessEyeX += (possessTargetEyeX - possessEyeX) * Math.min(1, clampedDt * 8.5);
+    possessEyeY += (possessTargetEyeY - possessEyeY) * Math.min(1, clampedDt * 8.5);
+
+    possessBlinkTimer -= clampedDt;
+    if (possessBlinkTimer <= 0) {
+      possessBlinkTimer = 1.4 + Math.random() * 1.8;
+      possessBlink = 1.0;
+    } else if (possessBlink > 0) {
+      possessBlink = Math.max(0, possessBlink - clampedDt * 7.2);
+    }
+
+    if (possessTimer >= dur) {
+      possessPhase = "exit";
+      possessTimer = 0;
+      setAnimState("happy");
+      if (avatarCtrl) {
+        try { avatarCtrl.blink(); } catch (_) {}
+      }
+    }
+  } else if (possessPhase === "exit") {
+    const dur = 0.68;
+    possessTimer += clampedDt;
+    const t = Math.min(1, possessTimer / dur);
+    // Elastic pop-out (easeOutBack)
+    const c1 = 1.70158, c3 = c1 + 1;
+    const easeOut = 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+    const outPos = Math.max(0, Math.min(1.08, easeOut));
+    possessProgress = t;
+    pos[0] = PC_GLASS_POS[0] + (PC_FRONT_POS[0] - PC_GLASS_POS[0]) * outPos;
+    pos[1] = PC_GLASS_POS[1] + (PC_FRONT_POS[1] - PC_GLASS_POS[1]) * outPos;
+    possessScaleMul = Math.max(0.05, Math.min(1.18, easeOut));
+    possessOpacityMul = Math.min(1, t * 1.45);
+    possessLightBoost = t;
+    possessRipple = Math.sin(t * PI);
+    if (t >= 1) {
+      possessPhase = "none";
+      possessTimer = 0;
+      possessCooldown = 16.0 + Math.random() * 8.0;
+      pokeBounce = 0.7;
+      pickNextTarget();
+      pauseTimer = 1.2;
+      if (cfg.mood === "idle") setAnimState("idle");
+    }
+  } else {
+    // Normal continuous 3D autonomous flight
+    possessCooldown -= clampedDt;
+    if (possessCooldown <= 0) {
+      triggerPossess();
+    }
+
     const dx = targetPos[0] - pos[0];
     const dy = targetPos[1] - pos[1];
     const dz = targetPos[2] - pos[2];
@@ -707,8 +867,6 @@ function step(now, dt, cam) {
       const s = 0.65 / rNow;
       pos[0] *= s; pos[1] *= s; pos[2] *= s;
     }
-  } else {
-    vel[0] *= 0.86; vel[1] *= 0.86; vel[2] *= 0.86;
   }
 
   // Transform 3D position & velocity into camera space
@@ -744,7 +902,7 @@ function step(now, dt, cam) {
       screenPxY = (0.5 - ndcY * 0.5) * vh;
 
       const bounceBoost = pokeBounce > 0 ? Math.sin(pokeBounce * PI) * 0.14 : 0;
-      perspScale = Math.max(0.36, Math.min(2.0, (1.26 / Math.max(0.48, camDist)) * cfg.scale)) * (1 + bounceBoost);
+      perspScale = Math.max(0.04, Math.min(2.0, (1.26 / Math.max(0.48, camDist)) * cfg.scale)) * (1 + bounceBoost) * possessScaleMul;
 
       const targetTilt = customizerOpen ? 0 : Math.max(-10, Math.min(10, vx1 * 18));
       smoothTiltZ += (targetTilt - smoothTiltZ) * Math.min(1, clampedDt * 6.5);
@@ -769,15 +927,15 @@ function step(now, dt, cam) {
     }
   }
 
-  orbIntensity = 0.94 + Math.sin(tSec * 2.8) * 0.04;
+  orbIntensity = (0.94 + Math.sin(tSec * 2.8) * 0.04) * possessLightBoost;
 
   if (avatarEl) {
-    if (!visible || !clipResult.anyVisible) {
+    if (!visible || !clipResult.anyVisible || possessOpacityMul <= 0.01) {
       avatarEl.style.opacity = "0";
       avatarEl.style.pointerEvents = "none";
     } else {
-      avatarEl.style.opacity = "1";
-      avatarEl.style.pointerEvents = "auto";
+      avatarEl.style.opacity = possessOpacityMul.toFixed(3);
+      avatarEl.style.pointerEvents = possessPhase === "none" ? "auto" : "none";
       avatarEl.style.transform = `translate3d(${screenPxX.toFixed(1)}px, ${screenPxY.toFixed(1)}px, 0) translate(-50%, -50%) scale(${perspScale.toFixed(3)})`;
       if (stageEl) {
         stageEl.style.transform = `rotate(${smoothTiltZ.toFixed(1)}deg)`;
@@ -793,7 +951,18 @@ function step(now, dt, cam) {
     worldDir: [pos[0] / avatarDist, pos[1] / avatarDist, pos[2] / avatarDist],
     colorRgb: orbColorRgb,
     intensity: orbIntensity,
-    visible: visible && clipResult.anyVisible
+    visible: visible && clipResult.anyVisible && possessOpacityMul > 0.05,
+    possession: {
+      phase: possessPhase,
+      progress: possessProgress,
+      ripple: possessRipple,
+      eyeX: possessEyeX,
+      eyeY: possessEyeY,
+      blink: possessBlink,
+      happy: possessHappy,
+      colorHex: getEffectiveColorHex(),
+      colorRgb: orbColorRgb
+    }
   };
 }
 
@@ -806,6 +975,7 @@ window.KokoAvatarOrb = {
   onPointerMove,
   onPointerLeave,
   toggleCustomizer,
+  triggerPossess,
   setShape: applyShape,
   setColor: applyColor,
   setName: applyName,
