@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Unbounded:wght@800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=16" />
+  <link rel="stylesheet" href="styles.css?v=17" />
   <link rel="stylesheet" href="avatar-v3.css?v=2" />
 </head>
 <body>
@@ -37,6 +37,18 @@
     <!-- Collapsible bottom-right Liquid Glass menu: ONLY Giroscopio / VR + Contacto -->
     <div class="room-fab-wrap" id="room-fab-wrap">
       <div class="room-fab-panel liquid-glass hidden" id="room-fab-panel" role="menu" aria-label="Opciones del loft">
+        <button class="fab-avatar-dock" id="avatar-dock-btn" type="button" role="menuitem" aria-pressed="true" aria-label="Encender o apagar avatar">
+          <span class="fab-avatar-slot" id="fab-avatar-slot">
+            <span class="fab-avatar-dash" aria-hidden="true"></span>
+            <span class="fab-avatar-mini" id="fab-avatar-mini" aria-hidden="true"></span>
+          </span>
+          <span class="fab-avatar-meta">
+            <strong id="fab-avatar-title">Avatar</strong>
+            <small id="fab-avatar-sub">Toca para guardar</small>
+          </span>
+          <span class="fab-item-state" id="avatar-state">ON</span>
+        </button>
+        <div class="fab-menu-sep"></div>
         <button class="fab-menu-item" id="gyro-btn" type="button" role="menuitem">
           <span class="fab-item-icon" aria-hidden="true">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>
@@ -233,7 +245,7 @@
 
   <script src="data/config.js?v=11"></script>
   <script src="js/os.js?v=14"></script>
-  <script type="module" src="js/avatar-orb.js?v=9"></script>
-  <script src="js/room360.js?v=16"></script>
+  <script type="module" src="js/avatar-orb.js?v=10"></script>
+  <script src="js/room360.js?v=17"></script>
 </body>
 </html>

@@ -176,17 +176,32 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
-// ===== DOM Mount (Repo SVG Engine inside masked stage + floating nametag) =====
+// ===== DOM Mount (Repo SVG Engine inside masked stage + unclipped halo + docked menu avatar) =====
+const ENABLED_KEY = "koko_avatar_enabled_v1";
 const avatarEl = document.getElementById("koko-avatar");
 const openCustomBtn = document.getElementById("avatar-custom-btn");
 const customizerEl = document.getElementById("avatar-customizer");
+const dockBtnEl = document.getElementById("avatar-dock-btn");
+const dockMiniEl = document.getElementById("fab-avatar-mini");
+const dockStateEl = document.getElementById("avatar-state");
+const dockSubEl = document.getElementById("fab-avatar-sub");
+
+let avatarEnabled = true;
+try {
+  const savedEn = localStorage.getItem(ENABLED_KEY);
+  if (savedEn === "0" || savedEn === "false") avatarEnabled = false;
+} catch (_) {}
 
 let orbColorRgb = hexToRgbNorm(getEffectiveColorHex());
 let avatarCtrl = null;
+let miniAvatarCtrl = null;
+let haloEl = null;
 let stageEl = null;
 let nameTagEl = null;
 let customizerOpen = false;
 let currentAnimState = cfg.mood || "idle";
+let lastCursorX = window.innerWidth * 0.5;
+let lastCursorY = window.innerHeight * 0.5;
 
 // Offscreen per-pixel depth mask canvas
 const maskCanvas = document.createElement("canvas");
@@ -196,9 +211,67 @@ const maskCtx = maskCanvas.getContext("2d");
 const maskImgData = maskCtx.createImageData(MASK_RES, MASK_RES);
 
 function updateAvatarGlow() {
-  if (!stageEl) return;
   const [r, g, b] = orbColorRgb.map(v => Math.round(v * 255));
-  stageEl.style.filter = `drop-shadow(0 0 14px rgba(${r},${g},${b},0.72)) drop-shadow(0 0 28px rgba(${r},${g},${b},0.34))`;
+  if (haloEl) {
+    haloEl.style.background = `radial-gradient(circle, rgba(${r},${g},${b},0.46) 0%, rgba(${r},${g},${b},0.20) 28%, rgba(${r},${g},${b},0.06) 52%, rgba(${r},${g},${b},0) 70%)`;
+  }
+  if (stageEl) {
+    // Keep masked stage free of wide drop-shadow so mask-image never clips a square box
+    stageEl.style.filter = "none";
+  }
+}
+
+function syncDockUI() {
+  if (dockBtnEl) {
+    dockBtnEl.classList.toggle("is-active", avatarEnabled);
+    dockBtnEl.setAttribute("aria-pressed", String(avatarEnabled));
+  }
+  if (dockStateEl) dockStateEl.textContent = avatarEnabled ? "ON" : "OFF";
+  if (dockSubEl) dockSubEl.textContent = avatarEnabled ? "Toca para guardar" : "Toca para activar";
+}
+
+function mountMiniAvatar() {
+  if (!dockMiniEl) return;
+  dockMiniEl.innerHTML = "";
+  try {
+    miniAvatarCtrl = createAvatar(dockMiniEl, {
+      shape: cfg.shape,
+      color: getEffectiveColorHex(),
+      state: currentAnimState,
+      size: 38,
+      id: "koko-dock-mini-avatar",
+      fill: 0.78
+    });
+  } catch (_) {}
+}
+
+function setAvatarEnabled(enabled, persist = true) {
+  avatarEnabled = Boolean(enabled);
+  if (persist) {
+    try { localStorage.setItem(ENABLED_KEY, avatarEnabled ? "1" : "0"); } catch (_) {}
+  }
+  if (!avatarEnabled) {
+    possessPhase = "none";
+    possessTimer = 0;
+    if (customizerOpen) toggleCustomizer(false);
+    if (avatarEl) {
+      avatarEl.style.opacity = "0";
+      avatarEl.style.pointerEvents = "none";
+    }
+    if (miniAvatarCtrl) {
+      try { miniAvatarCtrl.blink(); } catch (_) {}
+    }
+  } else {
+    pokeBounce = 0.85;
+    if (avatarCtrl) {
+      try { avatarCtrl.poke("happy", 1); avatarCtrl.blink(); } catch (_) {}
+    }
+  }
+  syncDockUI();
+}
+
+function toggleAvatarEnabled() {
+  setAvatarEnabled(!avatarEnabled, true);
 }
 
 function mountAvatar() {
@@ -206,9 +279,11 @@ function mountAvatar() {
   avatarEl.style.width = `${BOX_CSS_PX}px`;
   avatarEl.style.height = `${BOX_CSS_PX}px`;
   avatarEl.innerHTML = `
+    <div class="koko-avatar-halo" id="koko-avatar-halo" aria-hidden="true"></div>
     <div class="koko-avatar-name ${cfg.showName ? "" : "hidden"}" id="koko-avatar-name">${escapeHtml(cfg.name)}</div>
     <div class="koko-avatar-stage" id="koko-avatar-stage"></div>
   `;
+  haloEl = avatarEl.querySelector("#koko-avatar-halo");
   nameTagEl = avatarEl.querySelector("#koko-avatar-name");
   stageEl = avatarEl.querySelector("#koko-avatar-stage");
 
@@ -220,9 +295,33 @@ function mountAvatar() {
     id: "koko-orb-avatar",
     fill: 0.74
   });
+  mountMiniAvatar();
   updateAvatarGlow();
+  syncDockUI();
 }
 mountAvatar();
+
+if (dockBtnEl) {
+  dockBtnEl.addEventListener("click", e => {
+    e.stopPropagation();
+    toggleAvatarEnabled();
+  });
+}
+
+document.addEventListener("pointermove", e => {
+  lastCursorX = e.clientX;
+  lastCursorY = e.clientY;
+  if (!avatarEnabled && miniAvatarCtrl && dockMiniEl) {
+    const r = dockMiniEl.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      const cx = r.left + r.width * 0.5;
+      const cy = r.top + r.height * 0.5;
+      const gx = Math.max(-1, Math.min(1, (e.clientX - cx) / 160));
+      const gy = Math.max(-1, Math.min(1, (e.clientY - cy) / 160));
+      try { miniAvatarCtrl.gaze({ x: gx, y: gy }); } catch (_) {}
+    }
+  }
+}, { passive: true });
 
 // ===== Depth Map Sampler (matches room360.js shader 1:1) =====
 let depthData = null;
@@ -445,9 +544,14 @@ function triggerPossess(target) {
 }
 
 function setAnimState(st) {
-  if (!avatarCtrl || currentAnimState === st) return;
+  if (currentAnimState === st) return;
   currentAnimState = st;
-  try { avatarCtrl.setState(st); } catch (_) {}
+  if (avatarCtrl) {
+    try { avatarCtrl.setState(st); } catch (_) {}
+  }
+  if (miniAvatarCtrl) {
+    try { miniAvatarCtrl.setState(st); } catch (_) {}
+  }
 }
 
 function pickNextTarget() {
@@ -490,6 +594,9 @@ function applyColor(hex) {
   if (avatarCtrl) {
     try { avatarCtrl.setColor(eff); } catch (_) { mountAvatar(); }
   }
+  if (miniAvatarCtrl) {
+    try { miniAvatarCtrl.setColor(eff); } catch (_) { mountMiniAvatar(); }
+  }
   updateAvatarGlow();
   saveCfg();
 }
@@ -505,6 +612,14 @@ function applyShape(shape) {
       avatarCtrl.setColor(eff);
     } catch (_) {
       mountAvatar();
+    }
+  }
+  if (miniAvatarCtrl) {
+    try {
+      miniAvatarCtrl.setBody(shape);
+      miniAvatarCtrl.setColor(eff);
+    } catch (_) {
+      mountMiniAvatar();
     }
   }
   updateAvatarGlow();
@@ -691,13 +806,54 @@ function step(now, dt, cam) {
   const clampedDt = Math.min(0.033, Math.max(0.001, dt));
   const tSec = now * 0.001;
 
-  // Natural blink cadence driven by the repo engine
+  // Natural blink cadence driven by the repo engine (also blinks when docked)
   blinkTimer -= clampedDt;
   if (blinkTimer <= 0) {
     blinkTimer = 3.2 + Math.random() * 4.0;
-    if (avatarCtrl) {
+    if (avatarCtrl && avatarEnabled) {
       try { avatarCtrl.blink(); } catch (_) {}
     }
+    if (miniAvatarCtrl && !avatarEnabled) {
+      try { miniAvatarCtrl.blink(); } catch (_) {}
+    }
+  }
+
+  // When disabled/docked: keep mini avatar tracking cursor & shut down 3D orb + light
+  if (!avatarEnabled) {
+    if (miniAvatarCtrl && dockMiniEl) {
+      const r = dockMiniEl.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        const cx = r.left + r.width * 0.5;
+        const cy = r.top + r.height * 0.5;
+        const gx = Math.max(-1, Math.min(1, (lastCursorX - cx) / 160));
+        const gy = Math.max(-1, Math.min(1, (lastCursorY - cy) / 160));
+        try { miniAvatarCtrl.gaze({ x: gx, y: gy }); } catch (_) {}
+      }
+    }
+    if (avatarEl) {
+      avatarEl.style.opacity = "0";
+      avatarEl.style.pointerEvents = "none";
+    }
+    return {
+      worldPos: pos,
+      worldDir: [0, 0, -1],
+      colorRgb: orbColorRgb,
+      intensity: 0.0,
+      visible: false,
+      enabled: false,
+      possession: {
+        target: possessTarget,
+        phase: "none",
+        progress: 0,
+        ripple: 0,
+        eyeX: 0,
+        eyeY: 0,
+        blink: 0,
+        happy: 0,
+        colorHex: getEffectiveColorHex(),
+        colorRgb: orbColorRgb
+      }
+    };
   }
 
   if (pokeBounce > 0) {
@@ -967,6 +1123,10 @@ function step(now, dt, cam) {
       avatarEl.style.opacity = possessOpacityMul.toFixed(3);
       avatarEl.style.pointerEvents = possessPhase === "none" ? "auto" : "none";
       avatarEl.style.transform = `translate3d(${screenPxX.toFixed(1)}px, ${screenPxY.toFixed(1)}px, 0) translate(-50%, -50%) scale(${perspScale.toFixed(3)})`;
+      if (haloEl) {
+        const haloVis = clipResult.topVisible ? 1.0 : 0.45;
+        haloEl.style.opacity = (haloVis * Math.min(1, orbIntensity * 1.05)).toFixed(3);
+      }
       if (stageEl) {
         stageEl.style.transform = `rotate(${smoothTiltZ.toFixed(1)}deg)`;
       }
@@ -982,6 +1142,7 @@ function step(now, dt, cam) {
     colorRgb: orbColorRgb,
     intensity: orbIntensity,
     visible: visible && clipResult.anyVisible && possessOpacityMul > 0.05,
+    enabled: true,
     possession: {
       target: possessTarget,
       phase: possessPhase,
@@ -1007,6 +1168,9 @@ window.KokoAvatarOrb = {
   onPointerLeave,
   toggleCustomizer,
   triggerPossess,
+  isEnabled: () => avatarEnabled,
+  setEnabled: setAvatarEnabled,
+  toggleEnabled: toggleAvatarEnabled,
   setShape: applyShape,
   setColor: applyColor,
   setName: applyName,
