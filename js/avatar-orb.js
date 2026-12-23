@@ -2,14 +2,14 @@
 // Dynamically loads ALL official SHAPES (25), COLORS, and pinnedColor directly from
 // ./vendor/avatar-engine/index.mjs while keeping autonomous 3D flight, editable name,
 // reliable localStorage persistence, distortion-free uniform perspective scaling,
-// and real-time 56x56 per-pixel depth-map silhouette clipping against room objects (depth.jpg).
+// and real-time 128x128 bilinear per-pixel depth-map silhouette clipping against room objects (depth.jpg).
 import { createAvatar, SHAPES, COLORS, pinnedColor } from "./vendor/avatar-engine/index.mjs";
 
 const PI = Math.PI;
 const TWO_PI = Math.PI * 2;
 const STORAGE_KEY = "koko_avatar_cfg_v2";
 const BOX_CSS_PX = 88;
-const MASK_RES = 56; // 56x56 = 3136 ray-reprojected samples per frame
+const MASK_RES = 128; // 128x128 high-definition ray-reprojected silhouette mask
 
 // Read official shapes directly from the repo engine (fallback list only if undefined)
 const SHAPE_POOL = Array.isArray(SHAPES) && SHAPES.length > 0
@@ -257,10 +257,25 @@ if (window.__KOKO_DEPTH_CACHE__ && window.__KOKO_DEPTH_CACHE__.px) {
 function sampleDepthDist(u, v) {
   if (!depthData || !depthW || !depthH) return 1.55;
   const uu = u - Math.floor(u);
-  const vv = Math.max(0.0, Math.min(0.999, v));
-  const ix = Math.min(depthW - 1, Math.floor(uu * depthW));
-  const iy = Math.min(depthH - 1, Math.floor(vv * depthH));
-  const r = depthData[(iy * depthW + ix) * 4] / 255.0;
+  const vv = Math.max(0.0, Math.min(1.0, v));
+  // Bilinear interpolation for smooth, non-pixelated object silhouettes
+  const gx = uu * depthW - 0.5;
+  const gy = vv * depthH - 0.5;
+  const x0 = ((Math.floor(gx) % depthW) + depthW) % depthW;
+  const x1 = (x0 + 1) % depthW;
+  const y0 = Math.max(0, Math.min(depthH - 1, Math.floor(gy)));
+  const y1 = Math.max(0, Math.min(depthH - 1, y0 + 1));
+  const fx = gx - Math.floor(gx);
+  const fy = Math.max(0.0, Math.min(1.0, gy - y0));
+
+  const d00 = depthData[(y0 * depthW + x0) * 4];
+  const d10 = depthData[(y0 * depthW + x1) * 4];
+  const d01 = depthData[(y1 * depthW + x0) * 4];
+  const d11 = depthData[(y1 * depthW + x1) * 4];
+
+  const top = d00 + (d10 - d00) * fx;
+  const bot = d01 + (d11 - d01) * fx;
+  const r = (top + (bot - top) * fy) / 255.0;
   return depthToDist(r);
 }
 
@@ -336,8 +351,8 @@ function applyPerPixelDepthMask(cam, screenPxX, screenPxY, perspScale, avatarDis
       const v = Math.max(0.002, Math.min(0.998, 0.5 - lat * invTwoBand));
 
       const sDist = sampleDepthDist(u, v);
-      // Crisp anti-aliased silhouette cut: 1.0 in front of furniture, 0.0 behind
-      const a = smoothstep(0.025, -0.025, avatarDist - sDist);
+      // High-definition anti-aliased silhouette cut: 1.0 in front of furniture, 0.0 behind
+      const a = smoothstep(0.014, -0.014, avatarDist - sDist);
       const pIdx = (iy * MASK_RES + ix) * 4;
       data[pIdx] = 255;
       data[pIdx + 1] = 255;
@@ -346,7 +361,7 @@ function applyPerPixelDepthMask(cam, screenPxX, screenPxY, perspScale, avatarDis
 
       if (a > 0.2) visibleSamples++;
       if (a > 0.98) fullyOpaqueSamples++;
-      if (iy < 12 && ix > 16 && ix < 40) {
+      if (iy < MASK_RES * 0.22 && ix > MASK_RES * 0.28 && ix < MASK_RES * 0.72) {
         topSum += a;
         topCount++;
       }
@@ -360,7 +375,7 @@ function applyPerPixelDepthMask(cam, screenPxX, screenPxY, perspScale, avatarDis
     return { anyVisible: true, topVisible: true };
   }
 
-  if (visibleSamples <= 24) {
+  if (visibleSamples <= Math.round(totalSamples * 0.008)) {
     return { anyVisible: false, topVisible: false };
   }
 
@@ -368,6 +383,10 @@ function applyPerPixelDepthMask(cam, screenPxX, screenPxY, perspScale, avatarDis
   const url = `url("${maskCanvas.toDataURL()}")`;
   stageEl.style.webkitMaskImage = url;
   stageEl.style.maskImage = url;
+  stageEl.style.webkitMaskSize = "100% 100%";
+  stageEl.style.maskSize = "100% 100%";
+  stageEl.style.webkitMaskRepeat = "no-repeat";
+  stageEl.style.maskRepeat = "no-repeat";
 
   return { anyVisible: true, topVisible };
 }
