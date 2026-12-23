@@ -271,6 +271,92 @@ html[data-theme="light"] .fab-menu-item:hover { background: rgba(15, 18, 23, 0.0
 .fab-item-arrow { font-size: 13px; opacity: 0.7; }
 .fab-menu-sep { height: 1px; margin: 3px 10px; background: var(--glass-border); }
 
+/* Docked Avatar Toggle Slot at top of bottom-right options menu */
+.fab-avatar-dock {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 16px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.16s ease;
+}
+.fab-avatar-dock:hover { background: rgba(255, 255, 255, 0.13); }
+html[data-theme="light"] .fab-avatar-dock { background: rgba(15, 18, 23, 0.05); }
+html[data-theme="light"] .fab-avatar-dock:hover { background: rgba(15, 18, 23, 0.09); }
+.fab-avatar-dock.is-active .fab-item-state {
+  background: var(--lime);
+  color: var(--lime-ink);
+}
+.fab-avatar-slot {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+}
+.fab-avatar-dash {
+  position: absolute;
+  inset: 2px;
+  border-radius: 13px;
+  border: 1.5px dashed rgba(212, 246, 91, 0.62);
+  background: rgba(212, 246, 91, 0.05);
+  opacity: 0;
+  transform: scale(0.92);
+  transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+html[data-theme="light"] .fab-avatar-dash {
+  border-color: rgba(15, 18, 23, 0.38);
+  background: rgba(15, 18, 23, 0.04);
+}
+.fab-avatar-dock.is-active .fab-avatar-dash {
+  opacity: 1;
+  transform: scale(1);
+}
+.fab-avatar-mini {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.22s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fab-avatar-dock.is-active .fab-avatar-mini {
+  opacity: 0;
+  transform: scale(0.42);
+  pointer-events: none;
+}
+.fab-avatar-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 1px;
+}
+.fab-avatar-meta strong {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+.fab-avatar-meta small {
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  opacity: 0.68;
+  line-height: 1.2;
+}
+
 /* ==========================================================================
    VIEW 2: REAL PC DESKTOP (no topbar, centered clock, hot-edge exit)
    ========================================================================== */
@@ -1079,12 +1165,29 @@ html[data-theme="light"] .fab-menu-item:hover { background: rgba(15, 18, 23, 0.0
   z-index: 22;
   pointer-events: auto;
   cursor: pointer;
+  overflow: visible;
   will-change: transform, opacity;
   transform-origin: center center;
   user-select: none;
   -webkit-user-select: none;
 }
+.koko-avatar-halo {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240%;
+  height: 240%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+  will-change: opacity, background;
+}
 .koko-avatar-stage {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
   overflow: visible;
   display: flex;
   align-items: center;
