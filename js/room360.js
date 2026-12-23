@@ -232,6 +232,8 @@
     uniform float uPcTime;
     uniform vec3 uPcPos;
     uniform vec3 uPcFwd;
+    uniform vec3 uPcGlowCol;
+    uniform float uPcIntensity;
     uniform float uYaw;
     uniform float uPitch;
     uniform float uTanHalfFov;
@@ -400,9 +402,8 @@
         float pcAtten = (1.0 / (1.0 + 7.2 * dPc * dPc + 16.0 * dPc * dPc * dPc * dPc)) * frontFacing;
         float pcNdl = max(dot(worldN, LPc), 0.0);
         float pcWrap = max(0.0, (dot(worldN, LPc) + 0.45) / 1.45);
-        vec3 pcGlowCol = mix(vec3(0.83, 0.96, 0.46), vec3(0.72, 0.94, 0.86), 0.35 + 0.25 * sin(uPcTime * 0.65));
-        float pcStrength = mix(0.45, 1.85, uNightMix) * pcPulse;
-        linearCol += litAlbedo * pcGlowCol * (pcNdl * 0.78 + pcWrap * 0.22) * pcAtten * pcStrength;
+        float pcStrength = mix(0.45, 1.85, uNightMix) * pcPulse * uPcIntensity;
+        linearCol += litAlbedo * uPcGlowCol * (pcNdl * 0.78 + pcWrap * 0.22) * pcAtten * pcStrength;
       }
 
       vec3 mapped = acesToneMap(linearCol);
@@ -448,7 +449,7 @@
     return s;
   }
 
-  let uYawL, uPitchL, uFovL, uAspectL, uOrbPosL, uOrbColorL, uMouseActiveL, uBandHalfLatL, uUseMapsL, uNightMixL, uPcTimeL, uPcPosL, uPcFwdL, pcTex = null, pcCanvas = null, pcCtx = null, lastPcDraw = 0, glReady = false;
+  let uYawL, uPitchL, uFovL, uAspectL, uOrbPosL, uOrbColorL, uMouseActiveL, uBandHalfLatL, uUseMapsL, uNightMixL, uPcTimeL, uPcPosL, uPcFwdL, uPcGlowColL, uPcIntensityL, pcTex = null, pcCanvas = null, pcCtx = null, lastPcDraw = 0, glReady = false, currentPossess = null;
   function initWebGL() {
     if (!gl) return;
     const prog = gl.createProgram();
@@ -477,6 +478,10 @@
     uPcTimeL = gl.getUniformLocation(prog, "uPcTime");
     uPcPosL = gl.getUniformLocation(prog, "uPcPos");
     uPcFwdL = gl.getUniformLocation(prog, "uPcFwd");
+    uPcGlowColL = gl.getUniformLocation(prog, "uPcGlowCol");
+    uPcIntensityL = gl.getUniformLocation(prog, "uPcIntensity");
+    gl.uniform3f(uPcGlowColL, 0.83, 0.96, 0.46);
+    gl.uniform1f(uPcIntensityL, 1.0);
 
     // Monitor world position (slightly in front of the glass at u=0.2102, v=0.5825, dist=1.34)
     const pcDir = uvToDir(0.2102, 0.5825);
@@ -712,6 +717,101 @@
       pcCtx.roundRect(ix, dy + 6, 22, 22, 7);
       pcCtx.fill();
     });
+
+    // Possession overlay: ONLY the avatar's animated eyes take over the monitor
+    if (currentPossess && (currentPossess.phase === "inside" || currentPossess.phase === "enter" || currentPossess.phase === "exit")) {
+      const ph = currentPossess.phase;
+      const pColor = currentPossess.colorHex || "#d4f65b";
+      const rgb = currentPossess.colorRgb || [0.83, 0.96, 0.36];
+      const cr = Math.round(rgb[0] * 255);
+      const cg = Math.round(rgb[1] * 255);
+      const cb = Math.round(rgb[2] * 255);
+
+      let fade = 1.0;
+      if (ph === "enter") fade = Math.max(0, (currentPossess.progress - 0.55) / 0.45);
+      else if (ph === "exit") fade = Math.max(0, 1.0 - currentPossess.progress * 1.9);
+
+      if (fade > 0.01) {
+        // Dark takeover glass overlay so only the glowing eyes dominate the monitor
+        pcCtx.fillStyle = `rgba(5, 7, 10, ${(0.91 * fade).toFixed(3)})`;
+        pcCtx.fillRect(0, 0, W, H);
+
+        // Soft ambient glow in the avatar's color
+        const aura = pcCtx.createRadialGradient(W * 0.5, H * 0.5, 10, W * 0.5, H * 0.5, 195);
+        aura.addColorStop(0, `rgba(${cr},${cg},${cb},${(0.32 * fade).toFixed(3)})`);
+        aura.addColorStop(1, "rgba(0,0,0,0)");
+        pcCtx.fillStyle = aura;
+        pcCtx.fillRect(0, 0, W, H);
+
+        // Subtle CRT/glass horizontal scanlines
+        pcCtx.fillStyle = `rgba(255,255,255,${(0.035 * fade).toFixed(3)})`;
+        for (let y = 0; y < H; y += 6) {
+          pcCtx.fillRect(0, y, W, 1.5);
+        }
+
+        // Animated eyes (synchronized gaze, blink, happy squint, and color)
+        const gazeX = (currentPossess.eyeX || 0) * 38;
+        const gazeY = (currentPossess.eyeY || 0) * 24;
+        const blink = currentPossess.blink || 0;
+        const eyeOpen = Math.max(0.08, 1.0 - Math.sin(blink * PI));
+        const breathe = 1.0 + Math.sin(performance.now() * 0.005) * 0.04;
+        const eyeW = 54 * breathe;
+        const eyeH = 74 * breathe * eyeOpen;
+        const eyeGap = 72;
+        const cy = H * 0.5 + gazeY;
+
+        pcCtx.save();
+        pcCtx.shadowColor = pColor;
+        pcCtx.shadowBlur = 28 * fade;
+        pcCtx.fillStyle = pColor;
+        pcCtx.strokeStyle = pColor;
+        pcCtx.globalAlpha = fade;
+
+        [-1, 1].forEach(side => {
+          const ex = W * 0.5 + side * eyeGap + gazeX;
+          if (currentPossess.happy > 0.5 && eyeOpen > 0.45) {
+            // Happy ^ ^ eye arcs
+            pcCtx.lineWidth = 14;
+            pcCtx.lineCap = "round";
+            pcCtx.beginPath();
+            pcCtx.arc(ex, cy + 16, 28 * breathe, PI * 1.12, PI * 1.88);
+            pcCtx.stroke();
+          } else {
+            // Rounded pill eyes with dynamic blink
+            pcCtx.beginPath();
+            const rx = eyeW * 0.5;
+            const ry = Math.max(4, eyeH * 0.5);
+            pcCtx.roundRect(ex - rx, cy - ry, eyeW, Math.max(8, eyeH), Math.min(rx, ry));
+            pcCtx.fill();
+
+            // Tiny bright specular sparkle inside each eye when open
+            if (eyeOpen > 0.5) {
+              pcCtx.save();
+              pcCtx.shadowBlur = 0;
+              pcCtx.fillStyle = "rgba(255,255,255,0.85)";
+              pcCtx.beginPath();
+              pcCtx.arc(ex - eyeW * 0.16, cy - eyeH * 0.2, 6, 0, TWO_PI);
+              pcCtx.fill();
+              pcCtx.restore();
+            }
+          }
+        });
+        pcCtx.restore();
+      }
+
+      // Portal ripple ring when diving in or popping back out
+      const rip = currentPossess.ripple || 0;
+      if (rip > 0.02) {
+        const rad = (ph === "enter" ? currentPossess.progress : (1 - currentPossess.progress)) * 210 + 24;
+        pcCtx.save();
+        pcCtx.strokeStyle = `rgba(${cr},${cg},${cb},${(rip * 0.9).toFixed(3)})`;
+        pcCtx.lineWidth = 4 + rip * 4;
+        pcCtx.beginPath();
+        pcCtx.arc(W * 0.5, H * 0.5, rad, 0, TWO_PI);
+        pcCtx.stroke();
+        pcCtx.restore();
+      }
+    }
   }
 
   function renderRoom() {
@@ -738,6 +838,7 @@
       let orbCol = [0.83, 0.96, 0.36];
       let lightStrength = 0.94;
       let orbVisible = false;
+      currentPossess = null;
       if (window.KokoAvatarOrb) {
         const av = window.KokoAvatarOrb.step(nowMs, dtSec, {
           yaw, pitch, aspect, tanHalfFov, vrMode, viewActive: true,
@@ -747,15 +848,30 @@
         if (av.colorRgb) orbCol = av.colorRgb;
         lightStrength = av.intensity;
         orbVisible = Boolean(av.visible);
+        if (av.possession) currentPossess = av.possession;
       }
       orbActive += (lightStrength - orbActive) * 0.14;
+
+      const isPossessing = Boolean(currentPossess && (currentPossess.phase === "inside" || currentPossess.phase === "enter" || currentPossess.phase === "exit"));
+      const tSecNow = nowMs * 0.001;
+      if (isPossessing && currentPossess.colorRgb) {
+        const pr = currentPossess.colorRgb;
+        const boost = currentPossess.phase === "inside" ? 1.55 : (1.1 + (currentPossess.ripple || 0) * 0.9);
+        gl.uniform3f(uPcGlowColL, pr[0], pr[1], pr[2]);
+        gl.uniform1f(uPcIntensityL, boost);
+      } else {
+        const mMix = 0.35 + 0.25 * Math.sin(tSecNow * 0.65);
+        gl.uniform3f(uPcGlowColL, 0.83 + (0.72 - 0.83) * mMix, 0.96 + (0.94 - 0.96) * mMix, 0.46 + (0.86 - 0.46) * mMix);
+        gl.uniform1f(uPcIntensityL, 1.0);
+      }
 
       gl.uniform3f(uOrbPosL, orbPos[0], orbPos[1], orbPos[2]);
       gl.uniform3f(uOrbColorL, orbCol[0], orbCol[1], orbCol[2]);
       gl.uniform1f(uMouseActiveL, vrMode ? 0.0 : orbActive);
       gl.uniform1f(uNightMixL, nightMix);
-      gl.uniform1f(uPcTimeL, nowMs * 0.001);
-      if (pcTex && pcCanvas && nowMs - lastPcDraw > 500) {
+      gl.uniform1f(uPcTimeL, tSecNow);
+      const pcRefreshMs = isPossessing ? 16 : 500;
+      if (pcTex && pcCanvas && nowMs - lastPcDraw >= pcRefreshMs) {
         lastPcDraw = nowMs;
         drawPcScreenCanvas();
         gl.activeTexture(gl.TEXTURE4);
