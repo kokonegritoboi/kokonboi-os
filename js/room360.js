@@ -391,11 +391,15 @@
         linearCol += (direct + giBounce) * uMouseActive;
 
         float tClosest = dot(posOrb, rd);
-        if (tClosest > 0.0 && tClosest < distF + 0.04) {
+        if (tClosest > 0.0) {
           vec3 closestPt = rd * tClosest;
           float distToOrb = length(closestPt - posOrb);
-          orbCoreMask = exp(-distToOrb * distToOrb * 420.0) * 0.28 * uMouseActive;
-          orbHaloMask = exp(-distToOrb * distToOrb * 140.0) * mix(0.24, 0.36, uNightMix) * uMouseActive;
+          float orbDist = max(length(posOrb), 0.35);
+          // Smooth occlusion fade instead of a hard depth cut
+          float occFade = smoothstep(-0.08, 0.16, distF - tClosest);
+          float normD = distToOrb / (0.14 + orbDist * 0.06);
+          orbCoreMask = exp(-normD * normD * 7.5) * 0.26 * occFade * uMouseActive;
+          orbHaloMask = exp(-normD * normD * 2.2) * mix(0.26, 0.42, uNightMix) * occFade * uMouseActive;
         }
       }
 
