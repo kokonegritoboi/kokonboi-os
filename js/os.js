@@ -3,14 +3,27 @@
   const TWO_PI = Math.PI * 2;
   const DATA = window.KOKO_DATA;
 
-  // ===== Centered Wallpaper Clock & Date =====
-  const osClockEl = document.getElementById("os-clock");
+  // ===== Centered Wallpaper Clock (2x2 Stacked Digits + Live Analog Hands) =====
+  const h1El = document.getElementById("os-h1");
+  const h2El = document.getElementById("os-h2");
+  const m1El = document.getElementById("os-m1");
+  const m2El = document.getElementById("os-m2");
+  const handHour = document.getElementById("hand-hour");
+  const handMin = document.getElementById("hand-min");
   const osDateEl = document.getElementById("os-date");
   function updateClock() {
     const d = new Date();
-    if (osClockEl) {
-      osClockEl.textContent = d.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
-    }
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    const ss = d.getSeconds();
+    if (h1El) h1El.textContent = hh[0];
+    if (h2El) h2El.textContent = hh[1];
+    if (m1El) m1El.textContent = mm[0];
+    if (m2El) m2El.textContent = mm[1];
+    const hAngle = ((d.getHours() % 12) + d.getMinutes() / 60) * 30;
+    const mAngle = (d.getMinutes() + ss / 60) * 6;
+    if (handHour) handHour.setAttribute("transform", `rotate(${hAngle.toFixed(1)} 50 50)`);
+    if (handMin) handMin.setAttribute("transform", `rotate(${mAngle.toFixed(1)} 50 50)`);
     if (osDateEl) {
       const wd = d.toLocaleDateString("es-MX", { weekday: "short" }).replace(/\./g, "").toUpperCase();
       const day = d.getDate();
@@ -19,7 +32,7 @@
     }
   }
   updateClock();
-  setInterval(updateClock, 15000);
+  setInterval(updateClock, 1000);
 
   // ===== View Switching (360° Loft <-> PC Desktop) =====
   let currentView = "room";
@@ -175,7 +188,7 @@
 
   // ===== Freely Draggable Desktop Tool Icons (persisted in localStorage) =====
   const deskIcons = Array.from(document.querySelectorAll(".desk-icon"));
-  const POS_KEY = "koko_desk_pos_v3";
+  const POS_KEY = "koko_desk_pos_v4";
   let savedPos = {};
   try {
     savedPos = JSON.parse(localStorage.getItem(POS_KEY) || "{}") || {};
@@ -187,7 +200,7 @@
 
   function defaultIconPos(key, idx) {
     if (key === "trash") {
-      return { x: 24, y: Math.max(24, window.innerHeight - 126) };
+      return { x: Math.max(24, window.innerWidth - 118), y: Math.max(24, window.innerHeight - 190) };
     }
     const colH = Math.max(1, Math.floor((window.innerHeight - 230) / 108));
     const col = Math.floor(idx / colH);
