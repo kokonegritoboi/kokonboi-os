@@ -152,11 +152,11 @@ window.KOKO_DATA = {
       ]
     },
     trash: {
-      title: "Archivo",
+      title: "Papelera",
       code: "DIR-99",
       subtitle: "Demos descartadas, pruebas viejas y archivo.",
       items: [
-        { title: "Prototipos & Bocetos V0", year: "2024–2026", tag: "SYS", role: "Archivo", desc: "Ideas en pausa, experimentos fallidos y primeros bocetos visuales.", links: [] }
+        { title: "Prototipos & Bocetos V0", year: "2024–2026", tag: "SYS", role: "Papelera", desc: "Ideas en pausa, experimentos fallidos y primeros bocetos visuales.", links: [] }
       ]
     }
   }

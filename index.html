@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=11" />
+  <link rel="stylesheet" href="styles.css?v=12" />
   <link rel="stylesheet" href="avatar-v3.css?v=2" />
 </head>
 <body>
@@ -93,22 +93,22 @@
     <!-- Freely draggable Desktop Icons (Apps/Tools used across projects — zero overlap with Dock sections) -->
     <div class="desktop-icons" id="desktop-icons" aria-label="Herramientas del escritorio">
       <button class="desk-icon" data-tool="FL Studio" type="button">
-        <span class="desk-ico-box ico-lime">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+        <span class="desk-ico-box has-img">
+          <img class="desk-ico-img" src="assets/icons/fl-studio.webp?v=1" alt="FL Studio" draggable="false" />
         </span>
         <span class="desk-ico-label">FL Studio</span>
       </button>
 
       <button class="desk-icon" data-tool="DaVinci Resolve" type="button">
-        <span class="desk-ico-box ico-obsidian">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7.5" r="3"/><circle cx="7.5" cy="15.5" r="3"/><circle cx="16.5" cy="15.5" r="3"/></svg>
+        <span class="desk-ico-box has-img">
+          <img class="desk-ico-img" src="assets/icons/davinci.webp?v=1" alt="DaVinci Resolve" draggable="false" />
         </span>
         <span class="desk-ico-label">DaVinci</span>
       </button>
 
       <button class="desk-icon" data-tool="Affinity" type="button">
-        <span class="desk-ico-box ico-mint">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3L3 20h18L12 3z"/><path d="M8.5 14h7"/></svg>
+        <span class="desk-ico-box has-img">
+          <img class="desk-ico-img" src="assets/icons/affinity.webp?v=1" alt="Affinity" draggable="false" />
         </span>
         <span class="desk-ico-label">Affinity</span>
       </button>
@@ -121,8 +121,8 @@
       </button>
 
       <button class="desk-icon" data-tool="Supabase" type="button">
-        <span class="desk-ico-box ico-obsidian">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <span class="desk-ico-box has-img">
+          <img class="desk-ico-img" src="assets/icons/supabase.webp?v=1" alt="Supabase" draggable="false" />
         </span>
         <span class="desk-ico-label">Supabase</span>
       </button>
@@ -138,20 +138,13 @@
         <span class="desk-ico-box ico-glass">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6m5 0V4h4v2"/></svg>
         </span>
-        <span class="desk-ico-label">Archivo</span>
+        <span class="desk-ico-label">Papelera</span>
       </button>
     </div>
 
     <!-- Fixed-height, dynamic-width Liquid Glass Dock (Sections only — zero overlap with Desktop icons) -->
     <div class="os-dock-wrap" id="os-dock-wrap">
       <nav id="dock" class="os-dock liquid-glass" aria-label="Secciones de KOKO OS">
-        <button class="dock-item" data-open="propio" type="button">
-          <span class="dock-tip">Proyectos</span>
-          <span class="dock-icon d-lime">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-          </span>
-          <span class="dock-dot"></span>
-        </button>
         <button class="dock-item" data-open="video" type="button">
           <span class="dock-tip">Video</span>
           <span class="dock-icon d-obsidian">
@@ -174,13 +167,6 @@
           <span class="dock-dot"></span>
         </button>
         <div class="dock-divider"></div>
-        <button class="dock-item" data-open="runner" type="button">
-          <span class="dock-tip">Runner.app</span>
-          <span class="dock-icon d-obsidian">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M7 12h4M9 10v4M15 11h.01M18 13h.01"/></svg>
-          </span>
-          <span class="dock-dot"></span>
-        </button>
         <button class="dock-item" data-open="contact" type="button">
           <span class="dock-tip">Contacto</span>
           <span class="dock-icon d-lime">
@@ -215,8 +201,8 @@
     <div class="eq-bars"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
   </aside>
 
-  <script src="data/config.js?v=7"></script>
-  <script src="js/os.js?v=10"></script>
+  <script src="data/config.js?v=8"></script>
+  <script src="js/os.js?v=11"></script>
   <script type="module" src="js/avatar-orb.js?v=6"></script>
   <script src="js/room360.js?v=11"></script>
 </body>
