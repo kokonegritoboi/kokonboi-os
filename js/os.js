@@ -135,6 +135,7 @@
   requestAnimationFrame(renderAmbientBg);
 
   // ===== Fixed-Height, Dynamic-Width Liquid Glass Dock =====
+  // Dock cell height is locked to 64px in CSS; icons grow upward smoothly while gap stays constant (10px)
   const dock = document.getElementById("dock");
   const dockItems = dock ? Array.from(dock.querySelectorAll(".dock-item")) : [];
   const BASE_SIZE = 44;
@@ -174,7 +175,7 @@
 
   // ===== Freely Draggable Desktop Tool Icons (persisted in localStorage) =====
   const deskIcons = Array.from(document.querySelectorAll(".desk-icon"));
-  const POS_KEY = "koko_desk_pos_v2";
+  const POS_KEY = "koko_desk_pos_v3";
   let savedPos = {};
   try {
     savedPos = JSON.parse(localStorage.getItem(POS_KEY) || "{}") || {};
@@ -184,8 +185,11 @@
     return el.dataset.tool || el.dataset.open || ("icon_" + idx);
   }
 
-  function defaultIconPos(idx) {
-    const colH = Math.max(1, Math.floor((window.innerHeight - 150) / 108));
+  function defaultIconPos(key, idx) {
+    if (key === "trash") {
+      return { x: 24, y: Math.max(24, window.innerHeight - 126) };
+    }
+    const colH = Math.max(1, Math.floor((window.innerHeight - 230) / 108));
     const col = Math.floor(idx / colH);
     const row = idx % colH;
     return { x: 24 + col * 108, y: 28 + row * 106 };
@@ -197,7 +201,7 @@
 
   function setIconPos(el, x, y) {
     const maxX = Math.max(12, window.innerWidth - 100);
-    const maxY = Math.max(12, window.innerHeight - 180);
+    const maxY = Math.max(12, window.innerHeight - 114);
     const cx = Math.max(8, Math.min(maxX, x));
     const cy = Math.max(14, Math.min(maxY, y));
     el.style.left = `${Math.round(cx)}px`;
@@ -208,13 +212,12 @@
   function clampDesktopIcons() {
     deskIcons.forEach((el, idx) => {
       const k = iconKey(el, idx);
-      const p = savedPos[k] || defaultIconPos(idx);
+      const p = savedPos[k] || defaultIconPos(k, idx);
       savedPos[k] = setIconPos(el, p.x, p.y);
     });
   }
   clampDesktopIcons();
 
-  const isTouch = window.matchMedia("(pointer: coarse)").matches;
   deskIcons.forEach((icon, idx) => {
     const key = iconKey(icon, idx);
     let dragging = false, moved = false;
@@ -223,15 +226,12 @@
     icon.addEventListener("pointerdown", e => {
       if (e.button !== 0 && e.pointerType === "mouse") return;
       e.stopPropagation();
-      deskIcons.forEach(ic => ic.classList.remove("is-selected"));
-      icon.classList.add("is-selected");
       dragging = true;
       moved = false;
       startX = e.clientX;
       startY = e.clientY;
       origX = parseFloat(icon.style.left) || 24;
       origY = parseFloat(icon.style.top) || 28;
-      icon.classList.add("is-dragging");
       icon.setPointerCapture(e.pointerId);
     });
 
@@ -239,7 +239,10 @@
       if (!dragging) return;
       const dx = e.clientX - startX;
       const dy = e.clientY - startY;
-      if (Math.hypot(dx, dy) > 6) moved = true;
+      if (!moved && Math.hypot(dx, dy) > 6) {
+        moved = true;
+        icon.classList.add("is-dragging");
+      }
       if (moved) {
         savedPos[key] = setIconPos(icon, origX + dx, origY + dy);
       }
@@ -251,17 +254,12 @@
       icon.classList.remove("is-dragging");
       if (moved) {
         savePositions();
-      } else if (isTouch) {
+      } else {
         openIconTarget(icon);
       }
     };
     icon.addEventListener("pointerup", finishDrag);
     icon.addEventListener("pointercancel", finishDrag);
-
-    icon.addEventListener("dblclick", e => {
-      e.stopPropagation();
-      if (!moved) openIconTarget(icon);
-    });
   });
 
   osView.addEventListener("pointerdown", e => {
@@ -306,10 +304,12 @@
     let maxed = false;
     win.querySelector(".t-max").addEventListener("click", () => {
       maxed = !maxed;
+      win.classList.toggle("is-maximized", maxed);
       win.style.left = maxed ? "14px" : Math.max(14, Math.min(168 + off, window.innerWidth - defaultW - 14)) + "px";
-      win.style.top = maxed ? "56px" : Math.min(72 + off, 140) + "px";
+      win.style.top = maxed ? "14px" : Math.min(72 + off, 140) + "px";
       win.style.width = maxed ? "calc(100vw - 28px)" : (wO || "min(680px, calc(100vw - 28px))");
-      win.style.maxHeight = maxed ? "calc(100dvh - 148px)" : "calc(100dvh - 140px)";
+      win.style.height = maxed ? "calc(100dvh - 108px)" : "";
+      win.style.maxHeight = maxed ? "calc(100dvh - 108px)" : "calc(100dvh - 140px)";
     });
     const bar = win.querySelector(".win-bar");
     let drag = false, sx = 0, sy = 0, ox = 0, oy = 0;
@@ -357,6 +357,7 @@
     `;
   }
 
+  // ===== Open projects filtered by Tool (Desktop Icons) =====
   function openTool(toolName) {
     if (currentView !== "os") switchView("os");
     const meta = (DATA.toolsMeta && DATA.toolsMeta[toolName]) || { code: "APP", subtitle: `Proyectos desarrollados con ${toolName}.` };
@@ -365,6 +366,7 @@
     openWindow(`tool_${toolName}`, toolName, meta.code, html);
   }
 
+  // ===== Open projects by Category (Dock Sections) =====
   function openCategory(cat, title, code, subtitle) {
     if (currentView !== "os") switchView("os");
     const matched = cat === "all"
@@ -533,6 +535,7 @@
   document.getElementById("player-next")?.addEventListener("click", () => loadT(tIdx + 1));
   if (pToggle) pToggle.addEventListener("click", () => playing ? stopPlayback() : startPlayback());
 
+  // ===== Other Window Openers =====
   function openFolder(key) {
     if (key === "propio") {
       openCategory("all", "Proyectos", "DIR-01", "Todos los proyectos activos de @koko_nboi.");
@@ -605,6 +608,7 @@
 
   dockItems.forEach(btn => btn.addEventListener("click", () => triggerOpen(btn.dataset.open)));
 
+  // Public API for room360.js
   window.KokoOS = {
     getCurrentView: () => currentView,
     switchView,
