@@ -1,66 +1,82 @@
-// KOKO OS - Spatial Frosted-Glass Bento Workspace, 60fps ambient canvas, Runner & Synth Player
+// KOKO OS — Real Liquid Glass Desktop (No topbar, centered clock, top hot-edge exit, freely draggable tool icons, fixed-height dynamic-width section Dock)
 (function () {
   const TWO_PI = Math.PI * 2;
   const DATA = window.KOKO_DATA;
 
-  // ===== Live Clock & Date =====
-  const clockEl = document.getElementById("live-clock");
-  const osClockBig = document.getElementById("os-clock-big");
-  const osDateSmall = document.getElementById("os-date-small");
-
+  // ===== Centered Wallpaper Clock & Date =====
+  const osClockEl = document.getElementById("os-clock");
+  const osDateEl = document.getElementById("os-date");
   function updateClock() {
     const d = new Date();
-    const hm = d.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
-    const dayStr = d.toLocaleDateString("es-MX", { day: "numeric", month: "short", weekday: "short" });
-    if (clockEl) clockEl.textContent = hm;
-    if (osClockBig) osClockBig.textContent = hm;
-    if (osDateSmall) osDateSmall.textContent = dayStr.replace(/\./g, "");
+    if (osClockEl) {
+      osClockEl.textContent = d.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
+    }
+    if (osDateEl) {
+      const wd = d.toLocaleDateString("es-MX", { weekday: "short" }).replace(/\./g, "").toUpperCase();
+      const day = d.getDate();
+      const mo = d.toLocaleDateString("es-MX", { month: "short" }).replace(/\./g, "").toUpperCase();
+      osDateEl.textContent = `${wd} · ${day} ${mo}`;
+    }
   }
   updateClock();
   setInterval(updateClock, 15000);
 
-  // ===== View Switching (Room 360° <-> Spatial Bento OS) =====
+  // ===== View Switching (360° Loft <-> PC Desktop) =====
   let currentView = "room";
-  let currentSection = "overview";
   const roomView = document.getElementById("room-view");
   const osView = document.getElementById("os-view");
-  const modePill = document.getElementById("mode-pill");
-  const toggleBtn = document.getElementById("toggle-view-btn");
+  const hotzone = document.getElementById("os-top-hotzone");
 
   function switchView(target) {
-    currentView = target;
-    document.body.classList.toggle("os-active", target === "os");
-    if (target === "room") {
+    currentView = target === "os" ? "os" : "room";
+    document.body.classList.toggle("os-active", currentView === "os");
+    if (currentView === "room") {
       roomView.classList.remove("hidden");
       osView.classList.add("hidden");
-      if (modePill) modePill.textContent = "360° Loft · Orbe activo";
-      if (toggleBtn) toggleBtn.textContent = "KOKO OS";
+      if (hotzone) hotzone.classList.remove("is-revealed");
     } else {
       osView.classList.remove("hidden");
       roomView.classList.add("hidden");
-      if (modePill) modePill.textContent = "KOKO OS · Workspace";
-      if (toggleBtn) toggleBtn.textContent = "Loft 360°";
       resizeOsWp();
-      renderSection(currentSection);
+      clampDesktopIcons();
+      const fabPanel = document.getElementById("room-fab-panel");
+      const fabTrig = document.getElementById("room-fab-trigger");
+      if (fabPanel && fabTrig) {
+        fabPanel.classList.add("hidden");
+        fabTrig.classList.remove("is-open");
+        fabTrig.setAttribute("aria-expanded", "false");
+      }
     }
   }
 
-  if (toggleBtn) toggleBtn.addEventListener("click", () => switchView(currentView === "room" ? "os" : "room"));
-  const brandHomeBtn = document.getElementById("brand-home-btn");
-  if (brandHomeBtn) brandHomeBtn.addEventListener("click", () => switchView("room"));
+  // ===== Top Hot-Edge Exit Trigger =====
   const osBackRoomBtn = document.getElementById("os-back-room-btn");
   if (osBackRoomBtn) osBackRoomBtn.addEventListener("click", () => switchView("room"));
 
-  // ===== Subtle 60fps Ambient Wallpaper Canvas behind Frosted OS Shell =====
+  if (hotzone) {
+    let hideTimer = null;
+    window.addEventListener("pointermove", e => {
+      if (currentView !== "os" || e.pointerType === "touch") return;
+      if (e.clientY <= 44) {
+        clearTimeout(hideTimer);
+        hotzone.classList.add("is-revealed");
+      } else if (e.clientY > 110 && hotzone.classList.contains("is-revealed")) {
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => hotzone.classList.remove("is-revealed"), 260);
+      }
+    });
+  }
+
+  // ===== Ambient Dynamic Wallpaper Canvas (Day & Night reactive) =====
   const wp = document.getElementById("wp-canvas");
   const wctx = wp ? wp.getContext("2d") : null;
   let W = 0, H = 0;
   const blobs = Array.from({ length: 6 }, (_, i) => ({
-    x: 0.18 + (i % 3) * 0.32,
-    y: 0.25 + Math.floor(i / 3) * 0.48,
-    vx: (i % 2 === 0 ? 1 : -1) * (0.00045 + i * 0.00008),
-    vy: (i % 2 === 0 ? -1 : 1) * (0.00038 + i * 0.00006),
-    r: 0.24 + (i % 3) * 0.07
+    x: 0.16 + (i % 3) * 0.34,
+    y: 0.24 + Math.floor(i / 3) * 0.48,
+    vx: (i % 2 === 0 ? 1 : -1) * (0.00038 + i * 0.00007),
+    vy: (i % 2 === 0 ? -1 : 1) * (0.00032 + i * 0.00005),
+    r: 0.26 + (i % 3) * 0.07
   }));
 
   function resizeOsWp() {
@@ -68,15 +84,26 @@
     W = wp.width = osView.clientWidth || window.innerWidth;
     H = wp.height = osView.clientHeight || window.innerHeight;
   }
-  window.addEventListener("resize", () => { if (currentView === "os") resizeOsWp(); });
+  window.addEventListener("resize", () => {
+    if (currentView === "os") {
+      resizeOsWp();
+      clampDesktopIcons();
+    }
+  });
 
   function renderAmbientBg() {
     if (currentView === "os" && wctx && W > 0 && H > 0) {
-      wctx.clearRect(0, 0, W, H);
+      const isDark = document.documentElement.dataset.theme !== "light";
       const baseGrad = wctx.createLinearGradient(0, 0, W, H);
-      baseGrad.addColorStop(0, "#dfe3e8");
-      baseGrad.addColorStop(0.5, "#cfd5dd");
-      baseGrad.addColorStop(1, "#e5e8ec");
+      if (isDark) {
+        baseGrad.addColorStop(0, "#0b0d11");
+        baseGrad.addColorStop(0.5, "#151922");
+        baseGrad.addColorStop(1, "#090b0f");
+      } else {
+        baseGrad.addColorStop(0, "#e3e7ed");
+        baseGrad.addColorStop(0.5, "#d2d8e1");
+        baseGrad.addColorStop(1, "#eaedf2");
+      }
       wctx.fillStyle = baseGrad;
       wctx.fillRect(0, 0, W, H);
 
@@ -91,10 +118,10 @@
         const rad = b.r * minDim;
         const g = wctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
         if (idx % 2 === 0) {
-          g.addColorStop(0, "rgba(25, 28, 34, 0.34)");
-          g.addColorStop(1, "rgba(25, 28, 34, 0)");
+          g.addColorStop(0, isDark ? "rgba(139, 230, 213, 0.16)" : "rgba(25, 28, 34, 0.22)");
+          g.addColorStop(1, "rgba(0, 0, 0, 0)");
         } else {
-          g.addColorStop(0, "rgba(212, 246, 91, 0.28)");
+          g.addColorStop(0, isDark ? "rgba(212, 246, 91, 0.18)" : "rgba(212, 246, 91, 0.34)");
           g.addColorStop(1, "rgba(212, 246, 91, 0)");
         }
         wctx.fillStyle = g;
@@ -107,12 +134,12 @@
   }
   requestAnimationFrame(renderAmbientBg);
 
-  // ===== Growing Glass Dock (360° Room) =====
+  // ===== Fixed-Height, Dynamic-Width Liquid Glass Dock =====
   const dock = document.getElementById("dock");
   const dockItems = dock ? Array.from(dock.querySelectorAll(".dock-item")) : [];
-  const BASE_SIZE = 42;
-  const MAX_ADD = 18;
-  const MAG_RADIUS = 118;
+  const BASE_SIZE = 44;
+  const MAX_ADD = 24;
+  const MAG_RADIUS = 128;
 
   function applyDockSizes(pointerX, smooth) {
     dockItems.forEach(item => {
@@ -126,7 +153,7 @@
           sz = BASE_SIZE + inf * MAX_ADD;
         }
       } else if (window.innerWidth <= 640) {
-        sz = 36;
+        sz = 38;
       }
       const trans = smooth ? "width 0.18s ease-out, height 0.18s ease-out" : "none";
       item.style.transition = trans;
@@ -145,32 +172,144 @@
     dock.addEventListener("pointerleave", () => applyDockSizes(null, true));
   }
 
-  // ===== Floating Window Manager (preserved for RUNNER.app) =====
+  // ===== Freely Draggable Desktop Tool Icons (persisted in localStorage) =====
+  const deskIcons = Array.from(document.querySelectorAll(".desk-icon"));
+  const POS_KEY = "koko_desk_pos_v2";
+  let savedPos = {};
+  try {
+    savedPos = JSON.parse(localStorage.getItem(POS_KEY) || "{}") || {};
+  } catch (_) {}
+
+  function iconKey(el, idx) {
+    return el.dataset.tool || el.dataset.open || ("icon_" + idx);
+  }
+
+  function defaultIconPos(idx) {
+    const colH = Math.max(1, Math.floor((window.innerHeight - 150) / 108));
+    const col = Math.floor(idx / colH);
+    const row = idx % colH;
+    return { x: 24 + col * 108, y: 28 + row * 106 };
+  }
+
+  function savePositions() {
+    try { localStorage.setItem(POS_KEY, JSON.stringify(savedPos)); } catch (_) {}
+  }
+
+  function setIconPos(el, x, y) {
+    const maxX = Math.max(12, window.innerWidth - 100);
+    const maxY = Math.max(12, window.innerHeight - 180);
+    const cx = Math.max(8, Math.min(maxX, x));
+    const cy = Math.max(14, Math.min(maxY, y));
+    el.style.left = `${Math.round(cx)}px`;
+    el.style.top = `${Math.round(cy)}px`;
+    return { x: Math.round(cx), y: Math.round(cy) };
+  }
+
+  function clampDesktopIcons() {
+    deskIcons.forEach((el, idx) => {
+      const k = iconKey(el, idx);
+      const p = savedPos[k] || defaultIconPos(idx);
+      savedPos[k] = setIconPos(el, p.x, p.y);
+    });
+  }
+  clampDesktopIcons();
+
+  const isTouch = window.matchMedia("(pointer: coarse)").matches;
+  deskIcons.forEach((icon, idx) => {
+    const key = iconKey(icon, idx);
+    let dragging = false, moved = false;
+    let startX = 0, startY = 0, origX = 0, origY = 0;
+
+    icon.addEventListener("pointerdown", e => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      e.stopPropagation();
+      deskIcons.forEach(ic => ic.classList.remove("is-selected"));
+      icon.classList.add("is-selected");
+      dragging = true;
+      moved = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      origX = parseFloat(icon.style.left) || 24;
+      origY = parseFloat(icon.style.top) || 28;
+      icon.classList.add("is-dragging");
+      icon.setPointerCapture(e.pointerId);
+    });
+
+    icon.addEventListener("pointermove", e => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (Math.hypot(dx, dy) > 6) moved = true;
+      if (moved) {
+        savedPos[key] = setIconPos(icon, origX + dx, origY + dy);
+      }
+    });
+
+    const finishDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      icon.classList.remove("is-dragging");
+      if (moved) {
+        savePositions();
+      } else if (isTouch) {
+        openIconTarget(icon);
+      }
+    };
+    icon.addEventListener("pointerup", finishDrag);
+    icon.addEventListener("pointercancel", finishDrag);
+
+    icon.addEventListener("dblclick", e => {
+      e.stopPropagation();
+      if (!moved) openIconTarget(icon);
+    });
+  });
+
+  osView.addEventListener("pointerdown", e => {
+    if (!e.target.closest(".desk-icon")) {
+      deskIcons.forEach(ic => ic.classList.remove("is-selected"));
+    }
+  });
+
+  function openIconTarget(icon) {
+    if (icon.dataset.tool) openTool(icon.dataset.tool);
+    else if (icon.dataset.open) triggerOpen(icon.dataset.open);
+  }
+
+  // ===== Floating Liquid Glass Window Manager =====
   const windowsLayer = document.getElementById("windows-layer");
-  let zTop = 870;
+  let zTop = 880;
   const openWins = {};
   const setDot = (k, on) => dockItems.forEach(d => { if (d.dataset.open === k) d.classList.toggle("active", on); });
 
+  function focusWin(key) {
+    if (openWins[key]) openWins[key].style.zIndex = ++zTop;
+  }
+
   function openWindow(key, title, code, html, wO) {
-    if (openWins[key]) { openWins[key].style.zIndex = ++zTop; return; }
+    if (openWins[key]) {
+      focusWin(key);
+      return openWins[key];
+    }
     const win = document.createElement("section");
     win.className = "win";
     win.style.zIndex = ++zTop;
     if (wO) win.style.width = wO;
-    const off = Object.keys(openWins).length * 20;
-    win.style.left = Math.min(120 + off, Math.max(12, window.innerWidth - 575)) + "px";
-    win.style.top = Math.min(82 + off, 128) + "px";
-    win.innerHTML = `<div class="win-bar"><div class="win-left"><div class="traffic"><button class="t-close" type="button" aria-label="Cerrar"></button><button class="t-min" type="button" aria-label="Minimizar"></button><button class="t-max" type="button" aria-label="Maximizar"></button></div><span class="win-code">${code}</span><span>${title}</span></div><span style="font-size:10px;opacity:0.65;">KOKO.SYS</span></div><div class="win-body">${html}</div>`;
-    win.addEventListener("pointerdown", () => { win.style.zIndex = ++zTop; });
+    const off = Object.keys(openWins).length * 24;
+    const defaultW = Math.min(680, window.innerWidth - 28);
+    win.style.left = Math.max(14, Math.min(168 + off, window.innerWidth - defaultW - 14)) + "px";
+    win.style.top = Math.min(72 + off, 140) + "px";
+    win.innerHTML = `<div class="win-bar"><div class="win-left"><div class="traffic"><button class="t-close" type="button" aria-label="Cerrar"></button><button class="t-min" type="button" aria-label="Minimizar"></button><button class="t-max" type="button" aria-label="Maximizar"></button></div><span class="win-code">${code}</span><span>${title}</span></div><span style="font-family:var(--font-mono);font-size:10px;opacity:0.55;">KOKO.OS</span></div><div class="win-body">${html}</div>`;
+    win.addEventListener("pointerdown", () => focusWin(key));
     const close = () => { win.remove(); delete openWins[key]; setDot(key, false); };
     win.querySelector(".t-close").addEventListener("click", close);
     win.querySelector(".t-min").addEventListener("click", close);
     let maxed = false;
     win.querySelector(".t-max").addEventListener("click", () => {
       maxed = !maxed;
-      win.style.left = maxed ? "12px" : "120px";
-      win.style.top = maxed ? "74px" : "82px";
-      win.style.width = maxed ? "calc(100vw - 24px)" : (wO || "min(560px, calc(100vw - 24px))");
+      win.style.left = maxed ? "14px" : Math.max(14, Math.min(168 + off, window.innerWidth - defaultW - 14)) + "px";
+      win.style.top = maxed ? "56px" : Math.min(72 + off, 140) + "px";
+      win.style.width = maxed ? "calc(100vw - 28px)" : (wO || "min(680px, calc(100vw - 28px))");
+      win.style.maxHeight = maxed ? "calc(100dvh - 148px)" : "calc(100dvh - 140px)";
     });
     const bar = win.querySelector(".win-bar");
     let drag = false, sx = 0, sy = 0, ox = 0, oy = 0;
@@ -182,18 +321,63 @@
     bar.addEventListener("pointermove", e => {
       if (!drag) return;
       win.style.left = (ox + e.clientX - sx) + "px";
-      win.style.top = Math.max(10, oy + e.clientY - sy) + "px";
+      win.style.top = Math.max(12, oy + e.clientY - sy) + "px";
     });
     bar.addEventListener("pointerup", () => { drag = false; });
     windowsLayer.appendChild(win);
     openWins[key] = win;
     setDot(key, true);
+    return win;
+  }
+
+  function renderProjectCards(items) {
+    return `
+      <div class="win-grid">
+        ${items.map((it, idx) => {
+          const cls = idx === 0 ? "is-lime" : idx === 1 ? "is-obsidian" : "";
+          const tools = Array.isArray(it.tools) ? it.tools : [];
+          return `
+            <article class="desk-card ${cls}">
+              <div>
+                <div class="desk-card-top">
+                  <div>
+                    <div class="desk-card-title">${it.title}</div>
+                    <div class="desk-card-meta">${it.year} · ${it.role}</div>
+                  </div>
+                  <span class="desk-tag">${it.tag}</span>
+                </div>
+                <p class="desk-card-desc">${it.desc}</p>
+                ${tools.length ? `<div class="tool-chips">${tools.map(t => `<span class="tool-chip">${t}</span>`).join("")}</div>` : ""}
+              </div>
+              ${it.links && it.links.length ? `<div class="desk-links">${it.links.map(l => `<a class="pill-btn" href="${l.url}" target="_blank" rel="noreferrer">${l.label} ↗</a>`).join("")}</div>` : ""}
+            </article>
+          `;
+        }).join("")}
+      </div>
+    `;
+  }
+
+  function openTool(toolName) {
+    if (currentView !== "os") switchView("os");
+    const meta = (DATA.toolsMeta && DATA.toolsMeta[toolName]) || { code: "APP", subtitle: `Proyectos desarrollados con ${toolName}.` };
+    const matched = (DATA.projects || []).filter(p => Array.isArray(p.tools) && p.tools.includes(toolName));
+    const html = `<p class="win-sub">${meta.subtitle}</p>${matched.length ? renderProjectCards(matched) : `<p class="win-sub">Sin proyectos listados todavía.</p>`}`;
+    openWindow(`tool_${toolName}`, toolName, meta.code, html);
+  }
+
+  function openCategory(cat, title, code, subtitle) {
+    if (currentView !== "os") switchView("os");
+    const matched = cat === "all"
+      ? (DATA.projects || [])
+      : (DATA.projects || []).filter(p => p.category === cat);
+    const html = `<p class="win-sub">${subtitle}</p>${renderProjectCards(matched)}`;
+    openWindow(cat === "all" ? "propio" : cat, title, code, html);
   }
 
   // ===== RUNNER.app (game logic untouched per user request) =====
   function openRunner() {
-    if (openWins["runner"]) { openWins["runner"].style.zIndex = ++zTop; return; }
-    openWindow("runner", "RUNNER.app", "APP-02", `<p class="win-sub">MVP procedural - Espacio o tap para saltar.</p><div class="app-toolbar"><span id="runner-score">SCORE: 0</span><span id="runner-best" style="color:var(--ink-secondary);">BEST: ${localStorage.getItem("koko_runner_best") || 0}</span><button id="runner-start" class="tool-btn btn-accent" type="button">JUGAR</button></div><canvas id="runner-canvas" class="canvas-frame" width="510" height="190"></canvas>`);
+    if (openWins["runner"]) { focusWin("runner"); return; }
+    openWindow("runner", "RUNNER.app", "APP-02", `<p class="win-sub">MVP procedural - Espacio o tap para saltar.</p><div class="app-toolbar"><span id="runner-score">SCORE: 0</span><span id="runner-best" style="opacity:0.7;">BEST: ${localStorage.getItem("koko_runner_best") || 0}</span><button id="runner-start" class="tool-btn btn-accent" type="button">JUGAR</button></div><canvas id="runner-canvas" class="canvas-frame" width="510" height="190"></canvas>`, "min(560px, calc(100vw - 28px))");
     const c = document.getElementById("runner-canvas"), ctx = c.getContext("2d");
     const scoreEl = document.getElementById("runner-score"), bestEl = document.getElementById("runner-best");
     const p = { x: 48, y: 138, vy: 0, w: 22, h: 32, g: 138 };
@@ -237,17 +421,11 @@
     });
   }
 
-  // ===== Audio Engine (synced between Mini Player, Sidebar Notes & Right Rail) =====
+  // ===== Audio Engine (synced between 360° Mini Player & Audio Section) =====
   const playerPanel = document.getElementById("mini-player");
   const pTitle = document.getElementById("player-title");
   const pMeta = document.getElementById("player-meta");
   const pToggle = document.getElementById("player-toggle");
-  const railPlayerTitle = document.getElementById("rail-player-title");
-  const railPlayerMeta = document.getElementById("rail-player-meta");
-  const railTrackName = document.getElementById("os-rail-track-name");
-  const railPlayBtn = document.getElementById("rail-play-btn");
-  const railPlayIcon = document.getElementById("rail-play-icon");
-
   let tIdx = 0, actx = null, stimer = null, audioEl = null, playing = false;
 
   const togglePlayer = show => {
@@ -256,22 +434,51 @@
     else playerPanel.classList.toggle("hidden");
   };
 
+  function renderAudioWindowHtml() {
+    const cur = DATA.tracks[tIdx];
+    const audioProjects = (DATA.projects || []).filter(p => p.category === "audio");
+    return `
+      <div class="desk-card is-obsidian" style="flex-direction:row;align-items:center;flex-wrap:wrap;">
+        <div>
+          <span class="desk-tag">KOKO_PLAYER · SYNTH</span>
+          <div style="font-size:19px;font-weight:800;margin-top:8px;">${cur.title}</div>
+          <div style="font-family:var(--font-mono);font-size:11px;opacity:0.72;margin-top:2px;">${cur.meta}</div>
+        </div>
+        <button class="pill-btn is-accent" id="win-music-toggle" type="button">${playing ? "Pausar" : "Reproducir ▶"}</button>
+      </div>
+      <div style="margin-top:10px;">
+        ${DATA.tracks.map((tr, i) => `
+          <div class="track-row ${i === tIdx ? "is-active" : ""}">
+            <div>
+              <strong style="font-size:13.5px;display:block;">${tr.title}</strong>
+              <span style="font-family:var(--font-mono);font-size:11px;opacity:0.74;">${tr.meta}</span>
+            </div>
+            <button class="pill-btn" data-win-track="${i}" type="button">${i === tIdx && playing ? "Pausar" : "Escuchar ▶"}</button>
+          </div>
+        `).join("")}
+      </div>
+      <div style="margin-top:16px;">${renderProjectCards(audioProjects)}</div>
+    `;
+  }
+
+  function refreshAudioWindow() {
+    const aw = openWins["audio"];
+    if (!aw) return;
+    const body = aw.querySelector(".win-body");
+    body.innerHTML = renderAudioWindowHtml();
+    body.querySelector("#win-music-toggle")?.addEventListener("click", () => playing ? stopPlayback() : startPlayback());
+    body.querySelectorAll("[data-win-track]").forEach(btn => {
+      btn.addEventListener("click", () => playTrackIndex(Number(btn.dataset.winTrack)));
+    });
+  }
+
   function syncPlayerUI() {
     const t = DATA.tracks[tIdx];
     if (pTitle) pTitle.textContent = t.title;
     if (pMeta) pMeta.textContent = t.meta;
-    if (railPlayerTitle) railPlayerTitle.textContent = t.title;
-    if (railPlayerMeta) railPlayerMeta.textContent = t.meta;
-    if (railTrackName) railTrackName.textContent = t.title;
     if (pToggle) pToggle.textContent = playing ? "PAUSE" : "PLAY";
     if (playerPanel) playerPanel.classList.toggle("playing", playing);
-    document.body.classList.toggle("audio-playing", playing);
-    if (railPlayIcon) {
-      railPlayIcon.innerHTML = playing
-        ? '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>'
-        : '<polygon points="7,5 19,12 7,19"/>';
-    }
-    if (currentSection === "music") renderSection("music");
+    refreshAudioWindow();
   }
 
   function loadT(i) {
@@ -321,502 +528,89 @@
   }
 
   loadT(0);
-  const topPlayerBtn = document.getElementById("top-player-btn");
-  if (topPlayerBtn) topPlayerBtn.addEventListener("click", () => togglePlayer());
-  const playerCloseBtn = document.getElementById("player-close");
-  if (playerCloseBtn) playerCloseBtn.addEventListener("click", () => playerPanel.classList.add("hidden"));
-  const playerPrev = document.getElementById("player-prev");
-  if (playerPrev) playerPrev.addEventListener("click", () => loadT(tIdx - 1));
-  const playerNext = document.getElementById("player-next");
-  if (playerNext) playerNext.addEventListener("click", () => loadT(tIdx + 1));
+  document.getElementById("player-close")?.addEventListener("click", () => playerPanel.classList.add("hidden"));
+  document.getElementById("player-prev")?.addEventListener("click", () => loadT(tIdx - 1));
+  document.getElementById("player-next")?.addEventListener("click", () => loadT(tIdx + 1));
   if (pToggle) pToggle.addEventListener("click", () => playing ? stopPlayback() : startPlayback());
-  if (railPlayBtn) railPlayBtn.addEventListener("click", () => playing ? stopPlayback() : startPlayback());
 
-  // ===== Sidebar Audio Notes & Right Rail Waveform =====
-  const sbNotesEl = document.getElementById("sb-audio-notes");
-  if (sbNotesEl) {
-    const classes = ["is-lime", "is-mint", ""];
-    sbNotesEl.innerHTML = DATA.tracks.map((tr, idx) => `
-      <button class="sb-note-pill ${classes[idx % classes.length]}" data-track="${idx}" type="button">
-        <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:96px;">${tr.title.split(" ")[0]}</span>
-        <span class="sb-note-bars" aria-hidden="true">
-          <i style="height:6px"></i><i style="height:12px"></i><i style="height:8px"></i><i style="height:14px"></i><i style="height:7px"></i><i style="height:11px"></i>
-        </span>
-      </button>
-    `).join("");
-    sbNotesEl.querySelectorAll("[data-track]").forEach(btn => {
-      btn.addEventListener("click", () => playTrackIndex(Number(btn.dataset.track)));
-    });
-  }
-
-  const waveEl = document.getElementById("rail-wave-bars");
-  if (waveEl) {
-    const heights = [10, 18, 28, 14, 24, 34, 20, 12, 26, 32, 18, 30, 14, 22, 34, 26, 16, 20, 12, 28, 16, 22, 10, 14, 18, 12];
-    waveEl.innerHTML = heights.map((h, i) => `<span class="${i < 16 ? "is-hot" : ""}" style="height:${h}px"></span>`).join("");
-  }
-
-  // ===== Right Rail Theme Switch (synced with KokoTheme) =====
-  const osThemeSwitch = document.getElementById("os-theme-switch");
-  if (osThemeSwitch) {
-    osThemeSwitch.addEventListener("click", () => {
-      if (window.KokoTheme) window.KokoTheme.toggle();
-      else {
-        const cur = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-        document.documentElement.dataset.theme = cur;
-      }
-    });
-  }
-
-  // ===== Right Rail Activity Calendar =====
-  const calGrid = document.getElementById("os-cal-grid");
-  const calMonthLabel = document.getElementById("cal-month-label");
-  const calFilterRow = document.getElementById("cal-filter-row");
-  const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
-  let calMonthOffset = 0;
-  let calFilter = "all";
-
-  const ACTIVE_PATTERNS = {
-    all: [2, 5, 6, 8, 12, 13, 14, 18, 21, 22, 26, 27, 29, 30],
-    audio: [2, 6, 12, 14, 18, 22, 27, 30],
-    visual: [5, 8, 13, 21, 26, 29],
-    dev: [5, 6, 12, 13, 21, 22, 27]
-  };
-
-  function renderCalendar() {
-    if (!calGrid) return;
-    const now = new Date();
-    const target = new Date(now.getFullYear(), now.getMonth() + calMonthOffset, 1);
-    const daysInMonth = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
-    const startWeekday = (target.getDay() + 6) % 7;
-    if (calMonthLabel) calMonthLabel.textContent = `${MONTHS[target.getMonth()]} ${target.getFullYear()}`;
-    const activeSet = new Set(ACTIVE_PATTERNS[calFilter] || ACTIVE_PATTERNS.all);
-
-    let html = "";
-    for (let i = 0; i < startWeekday; i++) {
-      html += `<span class="cal-day is-dashed" aria-hidden="true"></span>`;
-    }
-    for (let d = 1; d <= daysInMonth; d++) {
-      const cls = activeSet.has(d) ? "cal-day is-active" : "cal-day";
-      html += `<span class="${cls}">${d}</span>`;
-    }
-    calGrid.innerHTML = html;
-  }
-  renderCalendar();
-
-  if (calFilterRow) {
-    calFilterRow.querySelectorAll(".filter-pill").forEach(btn => {
-      btn.addEventListener("click", () => {
-        calFilter = btn.dataset.filter;
-        calFilterRow.querySelectorAll(".filter-pill").forEach(b => b.classList.toggle("active", b === btn));
-        renderCalendar();
-      });
-    });
-  }
-  const calPrevBtn = document.getElementById("cal-prev-btn");
-  const calNextBtn = document.getElementById("cal-next-btn");
-  if (calPrevBtn) calPrevBtn.addEventListener("click", () => { calMonthOffset--; renderCalendar(); });
-  if (calNextBtn) calNextBtn.addEventListener("click", () => { calMonthOffset++; renderCalendar(); });
-
-  // ===== Right Rail Session Timer =====
-  const timerEl = document.getElementById("os-session-timer");
-  const timerToggleBtn = document.getElementById("timer-toggle-btn");
-  const timerResetBtn = document.getElementById("timer-reset-btn");
-  let sessionSec = 0;
-  let timerRunning = true;
-
-  function formatSec(s) {
-    const h = String(Math.floor(s / 3600)).padStart(2, "0");
-    const m = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
-    const sec = String(s % 60).padStart(2, "0");
-    return `${h}:${m}:${sec}`;
-  }
-  setInterval(() => {
-    if (!timerRunning) return;
-    sessionSec++;
-    if (timerEl) timerEl.textContent = formatSec(sessionSec);
-  }, 1000);
-
-  if (timerToggleBtn) {
-    timerToggleBtn.addEventListener("click", () => {
-      timerRunning = !timerRunning;
-      timerToggleBtn.textContent = timerRunning ? "❚❚" : "▶";
-    });
-  }
-  if (timerResetBtn) {
-    timerResetBtn.addEventListener("click", () => {
-      sessionSec = 0;
-      if (timerEl) timerEl.textContent = "00:00:00";
-    });
-  }
-
-  // ===== Center Bento Workspace Renderer =====
-  const osContent = document.getElementById("os-content");
-  const osPageTitle = document.getElementById("os-page-title");
-  const osPageSub = document.getElementById("os-page-sub");
-  const navButtons = Array.from(document.querySelectorAll(".os-nav-item"));
-
-  const SECTION_META = {
-    overview: { title: "KOKO OS Workspace", sub: "Música, dirección visual, apps y proyectos de @koko_nboi" },
-    propio: { title: "Proyectos Propios", sub: DATA.folders.propio.subtitle },
-    content: { title: "Contenido & Visuales", sub: DATA.folders.content.subtitle },
-    music: { title: "Música & Beats", sub: "Demos en vivo, loops de sintetizador y pistas de estudio" },
-    about: { title: "Sobre mí", sub: `${DATA.profile.name} · ${DATA.profile.location}` },
-    contact: { title: "Contacto & Booking", sub: "Música, dirección visual, contenido y desarrollo web" },
-    trash: { title: "Archivo & Bocetos", sub: DATA.folders.trash.subtitle }
-  };
-
-  function setActiveNav(sec) {
-    navButtons.forEach(btn => btn.classList.toggle("active", btn.dataset.section === sec));
-  }
-
-  function renderOverview() {
-    const totalProjects = DATA.folders.propio.items.length + DATA.folders.content.items.length;
-    const bars = [
-      { m: "Ene", h: 52 },
-      { m: "Feb", h: 86 },
-      { m: "Mar", h: 62 },
-      { m: "Abr", h: 74 },
-      { m: "May", h: 100 },
-      { m: "Jun", h: 88, dashed: true },
-      { m: "Jul", h: 46 }
-    ];
-    return `
-      <div class="bento-top-row">
-        <article class="bento-card card-surface metric-card" data-jump="propio">
-          <div class="bento-card-head">
-            <div class="card-kicker"><span>Proyectos</span></div>
-            <span class="circle-arrow-btn">↗</span>
-          </div>
-          <div class="big-metric">${totalProjects} activos</div>
-          <div class="split-progress" aria-hidden="true">
-            <span class="seg-lime"></span>
-            <span class="seg-mint"></span>
-          </div>
-          <div class="progress-legend">
-            <span class="legend-item"><i class="dot-sm dot-lime"></i> En producción</span>
-            <span class="legend-item"><i class="dot-sm dot-mint"></i> Publicados</span>
-          </div>
-        </article>
-
-        <article class="bento-card card-lime core-card" data-jump="about">
-          <div class="bento-card-head">
-            <div>
-              <div class="card-kicker"><strong>KOKO NBOI</strong></div>
-              <span class="card-sub-dark">R&B / Reggaetón Alt · Dir. Creativa</span>
-            </div>
-            <span class="circle-arrow-btn">↗</span>
-          </div>
-          <div class="core-avatars">
-            <div class="chip-stack">
-              <span class="chip-dark-soft">Audio</span>
-              <span class="chip-dark-soft">Visual</span>
-              <span class="chip-dark-soft">Web Apps</span>
-            </div>
-            <span class="badge-obsidian-circle">+${DATA.profile.skills.length}</span>
-          </div>
-        </article>
-
-        <button class="dashed-portal-card" id="bento-enter-room" type="button">
-          <span class="portal-pill-tip">Explorar en 360°</span>
-          <span class="portal-title">Volver al Loft</span>
-          <span class="portal-plus">↗</span>
-        </button>
-      </div>
-
-      <section class="bento-card card-obsidian bento-obsidian-row">
-        <div class="studio-chart-wrap">
-          <div class="studio-bars">
-            ${bars.map(b => `
-              <div class="studio-bar-col">
-                <div class="studio-bar ${b.dashed ? "is-dashed" : ""}" style="height:${b.h}%"></div>
-                <span>${b.m}</span>
-              </div>
-            `).join("")}
-          </div>
-          <svg class="studio-wave-svg" viewBox="0 0 280 80" preserveAspectRatio="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="kokoWaveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stop-color="#8be6d5"/>
-                <stop offset="55%" stop-color="#d4f65b"/>
-                <stop offset="100%" stop-color="#d4f65b"/>
-              </linearGradient>
-            </defs>
-            <path d="M 4 64 C 36 22, 62 24, 92 52 C 122 76, 152 60, 178 24 C 202 -2, 232 28, 276 58" fill="none" stroke="url(#kokoWaveGrad)" stroke-width="3.5" stroke-linecap="round"/>
-          </svg>
-        </div>
-
-        <div class="studio-stats-panel">
-          <div class="stat-line">
-            <div class="stat-line-left">
-              <span class="stat-icon-circle">♪</span>
-              <div class="stat-line-text">Pistas & Sketches<br><span style="opacity:0.6;font-weight:500;">KOKO_PLAYER</span></div>
-            </div>
-            <span class="stat-badge-pill">${DATA.tracks.length} demos</span>
-          </div>
-          <div class="stat-line">
-            <div class="stat-line-left">
-              <span class="stat-icon-circle">↑</span>
-              <div class="stat-line-text">Ecosistema Web<br><span style="opacity:0.6;font-weight:500;">Apps & Loft 360°</span></div>
-            </div>
-            <span class="stat-badge-pill">${DATA.folders.propio.items.length} live</span>
-          </div>
-          <div class="stat-foot-legend">
-            <span class="legend-item"><i class="dot-sm dot-lime"></i> 2026-2027</span>
-            <span class="legend-item"><i class="dot-sm dot-mint"></i> Activo</span>
-          </div>
-        </div>
-      </section>
-
-      <section class="bento-card card-surface bento-schedule-card">
-        <div class="schedule-head">
-          <div class="card-kicker"><span>Roadmap & Entregas</span></div>
-          <span class="schedule-range">2026 - 2027</span>
-          <button class="pill-action-sm" data-jump="propio" type="button">Ver proyectos +</button>
-        </div>
-        <div class="schedule-body">
-          <div class="schedule-left-stack">
-            <div class="mini-white-tile" data-jump="about">
-              <strong>${DATA.profile.skills.length} áreas<br>creativas</strong>
-              <span class="circle-arrow-btn">↗</span>
-            </div>
-            <div class="process-lime-tile">
-              <div class="bento-card-head">
-                <strong style="font-size:13px;">Pipeline</strong>
-                <span class="circle-arrow-btn" style="width:26px;height:26px;font-size:11px;">↗</span>
-              </div>
-              <div class="process-row"><span class="process-pill-solid">En Estudio</span><span class="process-pill-dash"></span></div>
-              <div class="process-row"><span class="process-pill-solid">En Mezcla</span><span class="process-pill-dash"></span></div>
-              <div class="process-row"><span class="process-pill-solid">Publicado</span><span class="process-pill-dash"></span></div>
-            </div>
-          </div>
-
-          <div class="timeline-lanes">
-            ${DATA.folders.propio.items.map((it, idx) => `
-              <div class="timeline-item ${idx === 0 ? "is-featured" : ""}" data-jump="propio">
-                <div class="timeline-item-left">
-                  <span class="timeline-dot-badge">0${idx + 1}</span>
-                  <div class="timeline-meta">
-                    <strong>${it.title}</strong>
-                    <span>${it.role}</span>
-                  </div>
-                </div>
-                <span class="timeline-pct">${it.tag}</span>
-              </div>
-            `).join("")}
-          </div>
-        </div>
-      </section>
-    `;
-  }
-
-  function renderFolderSection(key) {
-    const f = DATA.folders[key];
-    return `
-      <div class="section-bento-grid">
-        ${f.items.map((it, idx) => {
-          const styleCls = idx === 0 ? "card-lime" : idx === 1 ? "card-obsidian" : "card-surface";
-          return `
-            <article class="bento-card ${styleCls} project-bento-card">
-              <div>
-                <div class="project-card-top">
-                  <div>
-                    <div class="project-card-title">${it.title}</div>
-                    <div class="project-card-role">${it.year} · ${it.role}</div>
-                  </div>
-                  <span class="project-tag-pill">${it.tag}</span>
-                </div>
-                <p class="project-card-desc" style="margin-top:10px;">${it.desc}</p>
-              </div>
-              ${it.links.length ? `<div class="project-links-row">${it.links.map(l => `<a class="pill-link-btn" href="${l.url}" target="_blank" rel="noreferrer">${l.label} ↗</a>`).join("")}</div>` : ""}
-            </article>
-          `;
-        }).join("")}
-      </div>
-    `;
-  }
-
-  function renderMusicSection() {
-    return `
-      <section class="bento-card card-obsidian" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
-        <div>
-          <span class="project-tag-pill">KOKO_PLAYER · SYNTH ENGINE</span>
-          <h2 style="font-size:22px;font-weight:800;letter-spacing:-0.03em;margin-top:8px;">${DATA.tracks[tIdx].title}</h2>
-          <p style="font-size:12.5px;opacity:0.72;margin-top:3px;">${DATA.tracks[tIdx].meta}</p>
-        </div>
-        <button class="pill-action-sm btn-accent" id="music-main-toggle" type="button" style="height:38px;padding:0 18px;">
-          ${playing ? "Pausar reproducción" : "Reproducir ahora"}
-        </button>
-      </section>
-      <div class="track-deck-list">
-        ${DATA.tracks.map((tr, i) => `
-          <div class="track-deck-row ${i === tIdx ? "is-active" : ""}">
-            <div>
-              <strong style="font-size:14px;display:block;">${tr.title}</strong>
-              <span style="font-family:var(--font-mono);font-size:11px;opacity:0.74;">${tr.meta}</span>
-            </div>
-            <button class="pill-action-sm" data-play-idx="${i}" type="button">
-              ${i === tIdx && playing ? "Pausar" : "Escuchar ▶"}
-            </button>
-          </div>
-        `).join("")}
-      </div>
-    `;
-  }
-
-  function renderAboutSection() {
-    const p = DATA.profile;
-    return `
-      <section class="bento-card card-lime" style="display:flex;flex-direction:column;gap:10px;">
-        <div class="bento-card-head">
-          <div>
-            <strong style="font-size:20px;letter-spacing:-0.03em;">${p.name}</strong>
-            <span class="card-sub-dark">${p.handle} · ${p.location}</span>
-          </div>
-          <span class="badge-obsidian-circle">KN</span>
-        </div>
-        <p style="font-size:13.5px;line-height:1.58;max-width:62ch;">${p.bio}</p>
-      </section>
-      <section class="bento-card card-surface">
-        <div class="bento-card-head" style="margin-bottom:14px;">
-          <div class="card-kicker"><span>Herramientas & Disciplinas</span></div>
-          <span style="font-family:var(--font-mono);font-size:11px;color:var(--ink-muted);">${p.skills.length} áreas</span>
-        </div>
-        <div class="skills-bento-list">
-          ${p.skills.map(s => `
-            <div class="skill-bento-row">
-              <div class="skill-bento-meta">
-                <span>${s.name} · <span style="opacity:0.65;">${s.area}</span></span>
-                <span>${s.level}%</span>
-              </div>
-              <div class="skill-bento-bar">
-                <div class="skill-bento-fill ${s.lime ? "is-lime" : ""}" style="width:${s.level}%"></div>
-              </div>
-            </div>
-          `).join("")}
-        </div>
-      </section>
-    `;
-  }
-
-  function renderContactSection() {
-    const p = DATA.profile;
-    return `
-      <div class="section-bento-grid">
-        <article class="bento-card card-obsidian project-bento-card">
-          <div>
-            <span class="project-tag-pill">CORREO DIRECTO</span>
-            <h2 style="font-size:20px;font-weight:800;margin-top:12px;">${p.handle}</h2>
-            <p class="project-card-desc" style="margin-top:6px;">Disponible para colaboraciones de música, dirección visual, eventos y desarrollo web.</p>
-          </div>
-          <div class="project-links-row">
-            <a class="pill-link-btn" href="mailto:${p.email}">${p.email} ↗</a>
-            <button class="pill-action-sm" id="copy-email-btn" type="button">Copiar correo</button>
-          </div>
-        </article>
-        <article class="bento-card card-lime project-bento-card">
-          <div>
-            <div class="project-card-title">Redes & Plataformas</div>
-            <p class="project-card-desc" style="margin-top:8px;">Sigue lanzamientos, directos de producción y repositorios abiertos.</p>
-          </div>
-          <div class="project-links-row">
-            ${p.socials.map(s => `<a class="pill-link-btn" href="${s.url}" target="_blank" rel="noreferrer">${s.label} ↗</a>`).join("")}
-          </div>
-        </article>
-      </div>
-    `;
-  }
-
-  function renderSection(sec) {
-    if (sec === "runner") {
-      openRunner();
+  function openFolder(key) {
+    if (key === "propio") {
+      openCategory("all", "Proyectos", "DIR-01", "Todos los proyectos activos de @koko_nboi.");
       return;
     }
-    currentSection = SECTION_META[sec] ? sec : "overview";
-    setActiveNav(currentSection);
-    const meta = SECTION_META[currentSection];
-    if (osPageTitle) osPageTitle.textContent = meta.title;
-    if (osPageSub) osPageSub.textContent = meta.sub;
-    if (!osContent) return;
+    if (key === "content") {
+      openCategory("video", "Video & Visuales", "DIR-02", "Edición de video, dirección visual y piezas cortas.");
+      return;
+    }
+    if (currentView !== "os") switchView("os");
+    const f = DATA.folders[key];
+    if (!f) return;
+    openWindow(key, f.title, f.code, `<p class="win-sub">${f.subtitle}</p>${renderProjectCards(f.items)}`);
+  }
 
-    if (currentSection === "overview") osContent.innerHTML = renderOverview();
-    else if (currentSection === "propio" || currentSection === "content" || currentSection === "trash") osContent.innerHTML = renderFolderSection(currentSection);
-    else if (currentSection === "music") osContent.innerHTML = renderMusicSection();
-    else if (currentSection === "about") osContent.innerHTML = renderAboutSection();
-    else if (currentSection === "contact") osContent.innerHTML = renderContactSection();
+  function openAudio() {
+    if (currentView !== "os") switchView("os");
+    openWindow("audio", "Audio", "SEC-03", renderAudioWindowHtml(), "min(620px, calc(100vw - 28px))");
+    refreshAudioWindow();
+  }
 
-    osContent.querySelectorAll("[data-jump]").forEach(el => {
-      el.addEventListener("click", () => renderSection(el.dataset.jump));
-    });
-    const backRoomTile = osContent.querySelector("#bento-enter-room");
-    if (backRoomTile) backRoomTile.addEventListener("click", () => switchView("room"));
-
-    osContent.querySelectorAll("[data-play-idx]").forEach(btn => {
-      btn.addEventListener("click", () => playTrackIndex(Number(btn.dataset.playIdx)));
-    });
-    const musicMainToggle = osContent.querySelector("#music-main-toggle");
-    if (musicMainToggle) musicMainToggle.addEventListener("click", () => playing ? stopPlayback() : startPlayback());
-
-    const copyBtn = osContent.querySelector("#copy-email-btn");
-    if (copyBtn) {
+  function openContact() {
+    if (currentView !== "os") switchView("os");
+    const p = DATA.profile;
+    const html = `
+      <div class="win-grid">
+        <article class="desk-card is-obsidian">
+          <div>
+            <span class="desk-tag">CORREO DIRECTO</span>
+            <div class="desk-card-title" style="margin-top:12px;">${p.handle}</div>
+            <p class="desk-card-desc">Disponible para colaboraciones de música, dirección visual, eventos y desarrollo web.</p>
+          </div>
+          <div class="desk-links">
+            <a class="pill-btn" href="mailto:${p.email}">${p.email} ↗</a>
+            <button class="pill-btn is-accent" id="copy-email-btn" type="button">Copiar correo</button>
+          </div>
+        </article>
+        <article class="desk-card is-lime">
+          <div>
+            <div class="desk-card-title">Redes & Plataformas</div>
+            <p class="desk-card-desc">Lanzamientos, directos de producción y repositorios abiertos.</p>
+          </div>
+          <div class="desk-links">
+            ${p.socials.map(s => `<a class="pill-btn" href="${s.url}" target="_blank" rel="noreferrer">${s.label} ↗</a>`).join("")}
+          </div>
+        </article>
+      </div>
+    `;
+    const win = openWindow("contact", "Contacto", "MAIL", html, "min(620px, calc(100vw - 28px))");
+    const copyBtn = win.querySelector("#copy-email-btn");
+    if (copyBtn && !copyBtn.dataset.bound) {
+      copyBtn.dataset.bound = "1";
       copyBtn.addEventListener("click", () => {
-        navigator.clipboard?.writeText(DATA.profile.email).catch(() => {});
+        navigator.clipboard?.writeText(p.email).catch(() => {});
         copyBtn.textContent = "Copiado";
         setTimeout(() => { copyBtn.textContent = "Copiar correo"; }, 1600);
       });
     }
   }
 
-  navButtons.forEach(btn => {
-    btn.addEventListener("click", () => renderSection(btn.dataset.section));
-  });
-
-  const sbOpenContact = document.getElementById("sb-open-contact");
-  if (sbOpenContact) sbOpenContact.addEventListener("click", () => renderSection("contact"));
-  const osNotifBtn = document.getElementById("os-notif-btn");
-  if (osNotifBtn) osNotifBtn.addEventListener("click", () => renderSection("music"));
-  const railAllTracks = document.getElementById("rail-all-tracks");
-  if (railAllTracks) railAllTracks.addEventListener("click", () => renderSection("music"));
-  const railCalAction = document.getElementById("rail-cal-action");
-  if (railCalAction) railCalAction.addEventListener("click", () => renderSection("propio"));
-  const railProfileBtn = document.getElementById("os-rail-profile-btn");
-  if (railProfileBtn) railProfileBtn.addEventListener("click", () => renderSection("about"));
-  const railRunnerBtn = document.getElementById("rail-runner-btn");
-  if (railRunnerBtn) railRunnerBtn.addEventListener("click", openRunner);
-
-  function openFolder(key) {
-    switchView("os");
-    renderSection(key);
-  }
-  function openAbout() {
-    switchView("os");
-    renderSection("about");
-  }
-  function openContact() {
-    switchView("os");
-    renderSection("contact");
-  }
-
   function triggerOpen(id) {
-    if (id === "propio" || id === "content" || id === "trash") openFolder(id);
-    else if (id === "about") openAbout();
+    if (id === "propio") openCategory("all", "Proyectos", "DIR-01", "Todos los proyectos activos de @koko_nboi.");
+    else if (id === "video") openCategory("video", "Video", "SEC-01", "Edición de video, reels y dirección visual.");
+    else if (id === "imagen") openCategory("imagen", "Imagen", "SEC-02", "Diseño gráfico, flyers, portadas y apps visuales.");
+    else if (id === "audio") openAudio();
+    else if (id === "trash") openFolder("trash");
     else if (id === "contact") openContact();
     else if (id === "runner") openRunner();
   }
 
-  dockItems.forEach(btn => btn.addEventListener("click", () => {
-    if (btn.dataset.action) switchView(btn.dataset.action);
-    else triggerOpen(btn.dataset.open);
-  }));
-  const topContactBtn = document.getElementById("top-contact-btn");
-  if (topContactBtn) topContactBtn.addEventListener("click", openContact);
-
-  renderSection("overview");
+  dockItems.forEach(btn => btn.addEventListener("click", () => triggerOpen(btn.dataset.open)));
 
   window.KokoOS = {
     getCurrentView: () => currentView,
     switchView,
     openFolder,
-    openAbout,
+    openTool,
+    openAudio,
     openContact,
     openRunner,
     togglePlayer

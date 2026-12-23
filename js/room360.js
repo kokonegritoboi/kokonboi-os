@@ -1,4 +1,4 @@
-// KOKO OS — True 360° WebGL Room (Day/Light & Night/Dark Theme Crossfade + 4:1 Pure-Black Pole Vignette + Oren-Nayar GI + 24-Step Shadows + Orbital Light + Gyro + VR)
+// KOKO OS — Pure 360° WebGL Room (Day/Night window toggle, real depth/normal lighting, orbital avatar, auto-gyro on mobile, bottom-right VR/Contact menu)
 (function () {
   const DATA = window.KOKO_DATA;
   const OS = window.KokoOS;
@@ -6,11 +6,14 @@
   const glCanvas = document.getElementById("room-gl");
   const gl = glCanvas.getContext("webgl", { antialias: false, powerPreference: "high-performance" });
   const hsLayer = document.getElementById("hotspots");
-  const anglesEl = document.getElementById("room-angles");
-  const themeBtn = document.getElementById("theme-btn");
   const gyroBtn = document.getElementById("gyro-btn");
+  const gyroState = document.getElementById("gyro-state");
   const vrBtn = document.getElementById("vr-btn");
+  const vrState = document.getElementById("vr-state");
   const vrOverlay = document.getElementById("vr-overlay");
+  const fabTrigger = document.getElementById("room-fab-trigger");
+  const fabPanel = document.getElementById("room-fab-panel");
+  const roomContactBtn = document.getElementById("room-contact-btn");
 
   const PI = Math.PI;
   const TWO_PI = Math.PI * 2;
@@ -21,7 +24,6 @@
   const maxPitch = bandHalfLatDeg < 80 ? 0.72 : 1.28;
   const baseYaw = (DATA.initialCamera.yawTargetU - 0.5) * TWO_PI;
 
-  // Theme controller ("dark" = Night loft illuminated by orb, "light" = Day loft)
   let currentTheme = DATA.assets.defaultTheme || "dark";
   try {
     const saved = localStorage.getItem("koko_theme");
@@ -30,15 +32,22 @@
 
   let targetNightMix = currentTheme === "dark" && hasNightTex ? 1.0 : 0.0;
   let nightMix = targetNightMix;
+  let hsEls = [];
+
+  function syncThemeHotspotLabels() {
+    hsEls.forEach(h => {
+      if (h.action === "theme") {
+        const span = h.el.querySelector(".hs-label");
+        if (span) span.textContent = currentTheme === "dark" ? "VENTANA · ☾ NOCHE" : "VENTANA · ☀ DÍA";
+      }
+    });
+  }
 
   function applyTheme(theme, persist = true) {
     currentTheme = theme === "light" ? "light" : "dark";
     targetNightMix = currentTheme === "dark" && hasNightTex ? 1.0 : 0.0;
     document.documentElement.dataset.theme = currentTheme;
-    if (themeBtn) {
-      themeBtn.textContent = currentTheme === "dark" ? "☾ NOCHE" : "☀ DÍA";
-      themeBtn.classList.toggle("btn-accent", currentTheme === "light");
-    }
+    syncThemeHotspotLabels();
     if (persist) {
       try { localStorage.setItem("koko_theme", currentTheme); } catch (_) {}
     }
@@ -51,7 +60,6 @@
     toggle: () => applyTheme(currentTheme === "dark" ? "light" : "dark", true)
   };
   applyTheme(currentTheme, false);
-  if (themeBtn) themeBtn.addEventListener("click", () => window.KokoTheme.toggle());
 
   let yaw = baseYaw;
   let pitch = Math.max(-maxPitch, Math.min(maxPitch, DATA.initialCamera.pitch));
@@ -59,20 +67,39 @@
   let velYaw = 0, velPitch = 0;
   let dragging = false, lastX = 0, lastY = 0;
   let vrMode = false, gyroEnabled = false, gyroBaseAlpha = null;
+  let orbActive = 0;
 
-  // 3D floating green orbital light tracking cursor in NDC (-1..1)
-  let mouseNdcX = 0, mouseNdcY = 0;
-  let orbNdcX = 0, orbNdcY = 0;
-  let targetOrbActive = 0, orbActive = 0;
+  function setFabOpen(open) {
+    if (!fabPanel || !fabTrigger) return;
+    fabPanel.classList.toggle("hidden", !open);
+    fabTrigger.classList.toggle("is-open", open);
+    fabTrigger.setAttribute("aria-expanded", String(open));
+  }
+  if (fabTrigger && fabPanel) {
+    fabTrigger.addEventListener("click", e => {
+      e.stopPropagation();
+      setFabOpen(fabPanel.classList.contains("hidden"));
+    });
+    document.addEventListener("click", e => {
+      if (!e.target.closest("#room-fab-wrap")) setFabOpen(false);
+    });
+  }
+  if (roomContactBtn) {
+    roomContactBtn.addEventListener("click", () => {
+      setFabOpen(false);
+      OS.openContact();
+    });
+  }
 
   function runHotspotAction(action) {
     if (action === "os") OS.switchView("os");
     else if (action === "content") OS.openFolder("content");
     else if (action === "propio") OS.openFolder("propio");
     else if (action === "player") OS.togglePlayer(true);
-    else if (action === "about") OS.openAbout();
+    else if (action === "about") OS.openAbout && OS.openAbout();
     else if (action === "contact") OS.openContact();
     else if (action === "runner") OS.openRunner();
+    else if (action === "theme") window.KokoTheme.toggle();
   }
 
   function uvToDir(u, v) {
@@ -82,11 +109,14 @@
     return [c * Math.sin(lon), Math.sin(lat), -c * Math.cos(lon)];
   }
 
-  const hsEls = DATA.hotspots.map(h => {
+  hsEls = DATA.hotspots.map(h => {
     const btn = document.createElement("button");
-    btn.className = "hotspot";
+    btn.className = h.action === "theme" ? "hotspot hs-theme" : "hotspot";
     btn.type = "button";
-    btn.innerHTML = `<span class="hs-dot"></span><span>${h.label}</span>`;
+    const initLabel = h.action === "theme"
+      ? (currentTheme === "dark" ? "VENTANA · ☾ NOCHE" : "VENTANA · ☀ DÍA")
+      : h.label;
+    btn.innerHTML = `<span class="hs-dot"></span><span class="hs-label">${initLabel}</span>`;
     btn.addEventListener("click", e => { e.stopPropagation(); runHotspotAction(h.action); });
     hsLayer.appendChild(btn);
     return { ...h, dir: uvToDir(h.u, h.v), el: btn };
@@ -94,16 +124,16 @@
 
   function updateCursorNdc(e) {
     const r = glCanvas.getBoundingClientRect();
-    mouseNdcX = ((e.clientX - r.left) / r.width) * 2 - 1;
-    mouseNdcY = 1 - ((e.clientY - r.top) / r.height) * 2;
-    targetOrbActive = 1;
-    if (window.KokoAvatarOrb) window.KokoAvatarOrb.onPointerMove(mouseNdcX, mouseNdcY);
+    const mx = ((e.clientX - r.left) / r.width) * 2 - 1;
+    const my = 1 - ((e.clientY - r.top) / r.height) * 2;
+    if (window.KokoAvatarOrb && window.KokoAvatarOrb.onPointerMove) {
+      window.KokoAvatarOrb.onPointerMove(mx, my);
+    }
   }
 
-  // Direct mouse drag on 360° viewport (slower, smoother precision movement)
   roomView.addEventListener("pointerdown", e => {
     if (OS.getCurrentView() !== "room") return;
-    if (e.target.closest(".hotspot") || e.target.closest(".avatar-customizer") || e.target.closest(".koko-avatar")) return;
+    if (e.target.closest(".hotspot") || e.target.closest(".avatar-customizer") || e.target.closest(".koko-avatar") || e.target.closest("#room-fab-wrap")) return;
     dragging = true;
     lastX = e.clientX;
     lastY = e.clientY;
@@ -134,10 +164,11 @@
   roomView.addEventListener("pointercancel", endDrag);
   roomView.addEventListener("pointerleave", () => {
     dragging = false;
-    if (window.KokoAvatarOrb) window.KokoAvatarOrb.onPointerLeave();
+    if (window.KokoAvatarOrb && window.KokoAvatarOrb.onPointerLeave) {
+      window.KokoAvatarOrb.onPointerLeave();
+    }
   });
 
-  // Scroll wheel zoom (FOV)
   roomView.addEventListener("wheel", e => {
     e.preventDefault();
     fovDeg = Math.max(42, Math.min(96, fovDeg + e.deltaY * 0.032));
@@ -187,24 +218,20 @@
       return vec2(fract(lon / TWO_PI + 0.5), clamp(v, 0.002, 0.998));
     }
 
-    // Pure black outside the valid 360° band with a smooth vignette gradient into the real image pixels
     float getBandVisibility(vec3 rd) {
       if (uBandHalfLat >= 1.52) return 1.0;
       float absLat = abs(asin(clamp(rd.y, -1.0, 1.0)));
       return 1.0 - smoothstep(uBandHalfLat * 0.76, uBandHalfLat * 0.985, absLat);
     }
 
-    // Inverse-depth (disparity) to physical radial distance
     float depthToDist(float d) {
       return 1.0 / (0.22 + clamp(d, 0.0, 1.0) * 0.92);
     }
 
-    // Interleaved gradient noise to eliminate raymarch banding / ghost copies
     float ign(vec2 p) {
       return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
     }
 
-    // Oren-Nayar rough diffuse model for natural matte concrete, wood, and fabric (zero plastic look)
     float orenNayar(vec3 N, vec3 L, vec3 V, float roughness) {
       float ndl = max(dot(N, L), 0.0);
       float ndv = max(dot(N, V), 0.0);
@@ -233,7 +260,6 @@
       vec3 dayLin = pow(max(daySrgb, vec3(0.0001)), vec3(2.2));
       vec3 nightLin = pow(max(nightSrgb, vec3(0.0001)), vec3(2.2));
 
-      // Blended base albedo for ambient + lifted night reflectance so the green orb reveals rich colors in dark mode
       vec3 baseAmbientAlbedo = mix(dayLin, nightLin, uNightMix);
       vec3 litAlbedo = mix(dayLin, min(nightLin * 3.8, vec3(0.95)), uNightMix);
 
@@ -241,7 +267,6 @@
       float distF = depthToDist(depth);
       vec3 posF = rd * distF;
 
-      // Verified cylindrical-view normal decoding (+R = left, +G = world up, +B = horizontal inward)
       float lon = atan(rd.x, -rd.z);
       vec3 horizIn = vec3(-sin(lon), 0.0, cos(lon));
       vec3 horizLeft = vec3(-cos(lon), 0.0, -sin(lon));
@@ -250,7 +275,6 @@
       vec3 nTex = uUseMaps > 0.5 ? (texture2D(uNormal, uv).rgb * 2.0 - 1.0) : vec3(0.0, 0.0, 1.0);
       vec3 worldN = normalize(horizLeft * nTex.x + worldUp * nTex.y + horizIn * nTex.z);
 
-      // Subtle 4-tap depth cavity AO when real depth map is active
       float cavityAO = 1.0;
       if (uUseMaps > 0.5) {
         vec2 texel = vec2(1.0 / 4096.0, 1.0 / 1024.0) * 3.0;
@@ -263,9 +287,6 @@
         cavityAO = clamp(1.0 - max(0.0, dAvg - depth) * 7.5, 0.52, 1.0);
       }
 
-      // Theme-aware ambient:
-      // Day (light): bright idle room (1.02), dims moderately (0.28) with orb.
-      // Night (dark): moody low-key idle room (0.48), drops to deep near-black night (0.045) so the green orb is the true light source.
       float idleAmbient = mix(1.02, 0.48, uNightMix);
       float orbAmbient = uUseMaps > 0.5 ? mix(0.28, 0.045, uNightMix) : mix(0.62, 0.14, uNightMix);
       vec3 linearCol = baseAmbientAlbedo * mix(idleAmbient, orbAmbient, uMouseActive) * cavityAO;
@@ -275,15 +296,12 @@
 
       if (uMouseActive > 0.005) {
         vec3 posOrb = uOrbPos;
-
         vec3 toOrb = posOrb - posF;
         float d = length(toOrb);
         vec3 L = toOrb / max(d, 0.0001);
         vec3 V = -rd;
-
         float atten = 1.0 / (1.0 + 4.0 * d * d + 6.5 * d * d * d * d);
 
-        // 24-step jittered soft-penumbra raymarched shadows
         float shadow = 1.0;
         if (uUseMaps > 0.5 && d > 0.04 && d < 2.2) {
           float jitter = ign(gl_FragCoord.xy);
@@ -307,11 +325,9 @@
         float diffuse = orenNayar(worldN, L, V, 0.88);
         float selfShadow = smoothstep(-0.08, 0.28, rawNdl);
         float finalShadow = shadow * mix(0.16, 1.0, selfShadow);
-
         float ndv = max(dot(worldN, V), 0.0);
         float fabricSheen = pow(1.0 - ndv, 3.2) * max(rawNdl, 0.0) * 0.09;
 
-        // Slightly crisper, brighter green-white core illumination in dark mode so objects pop out of the darkness
         vec3 orbColor = mix(uOrbColor * 0.92, min(uOrbColor * 1.12 + vec3(0.06), vec3(1.0)), uNightMix);
         float directGain = uUseMaps > 0.5 ? mix(1.65, 2.35, uNightMix) : 0.95;
         vec3 direct = litAlbedo * orbColor * (diffuse * directGain + fabricSheen) * atten * finalShadow;
@@ -334,7 +350,6 @@
 
       vec3 mapped = acesToneMap(linearCol);
       vec3 finalSrgb = pow(mapped, vec3(1.0 / 2.2));
-
       vec3 orbHaloCol = uOrbColor * 0.85;
       vec3 orbCoreCol = min(uOrbColor + vec3(0.18), vec3(1.0));
       finalSrgb = clamp(finalSrgb + orbHaloCol * orbHaloMask, 0.0, 1.0);
@@ -432,11 +447,9 @@
     };
 
     loadTex(0, "uColorDay", DATA.assets.roomColor);
-    if (hasNightTex) {
-      loadTex(3, "uColorNight", DATA.assets.roomColorNight);
-    } else {
-      bindDummyTex(3, "uColorNight", 32, 32, 32);
-    }
+    if (hasNightTex) loadTex(3, "uColorNight", DATA.assets.roomColorNight);
+    else bindDummyTex(3, "uColorNight", 32, 32, 32);
+
     if (useMaps) {
       loadTex(1, "uNormal", DATA.assets.roomNormal);
       loadTex(2, "uDepth", DATA.assets.roomDepth);
@@ -522,15 +535,11 @@
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
 
-      const yawDeg = (((yaw * 180 / PI) % 360) + 360) % 360;
-      anglesEl.textContent = `YAW ${Math.round(yawDeg)}° · PITCH ${Math.round(pitch * 180 / PI)}° · FOV ${Math.round(fovDeg)}°`;
-
       const cy = Math.cos(-yaw), sy = Math.sin(-yaw);
       const cp = Math.cos(-pitch), sp = Math.sin(-pitch);
       const vw = roomView.clientWidth || window.innerWidth;
       const vh = roomView.clientHeight || window.innerHeight;
 
-      // Project avatar orb to screen space so overlapping zone labels fade out cleanly
       let orbScreenOk = false;
       let orbPxX = 0, orbPxY = 0, orbRadiusPx = 46;
       if (orbVisible && !vrMode) {
@@ -581,9 +590,7 @@
             if (orbScreenOk) {
               const dx = Math.abs(hsPxX - orbPxX);
               const dy = Math.abs(hsPxY - orbPxY);
-              const hitX = dx < (orbRadiusPx + 82);
-              const hitY = dy < (orbRadiusPx + 42);
-              if (hitX && hitY) {
+              if (dx < (orbRadiusPx + 82) && dy < (orbRadiusPx + 42)) {
                 h.el.style.opacity = "0";
                 h.el.style.pointerEvents = "none";
               } else {
@@ -604,7 +611,16 @@
     requestAnimationFrame(renderRoom);
   }
 
-  // Mobile Gyroscope + Stereoscopic VR
+  function syncGyroUI() {
+    if (gyroBtn) gyroBtn.classList.toggle("is-active", gyroEnabled);
+    if (gyroState) gyroState.textContent = gyroEnabled ? "ON" : "OFF";
+  }
+
+  function syncVrUI() {
+    if (vrBtn) vrBtn.classList.toggle("is-active", vrMode);
+    if (vrState) vrState.textContent = vrMode ? "ON" : "OFF";
+  }
+
   function handleOrientation(e) {
     if (!gyroEnabled || OS.getCurrentView() !== "room") return;
     if (e.alpha == null || e.beta == null) return;
@@ -615,54 +631,69 @@
     pitch = Math.max(-maxPitch, Math.min(maxPitch, betaAdj));
   }
 
-  async function toggleGyro() {
-    if (gyroEnabled) {
-      gyroEnabled = false;
-      gyroBaseAlpha = null;
-      window.removeEventListener("deviceorientation", handleOrientation);
-      gyroBtn.classList.remove("btn-accent");
-      gyroBtn.textContent = "GIRO";
-      return;
-    }
-    if (typeof DeviceOrientationEvent === "undefined") {
-      gyroBtn.textContent = "SIN GIRO";
-      setTimeout(() => { gyroBtn.textContent = "GIRO"; }, 1800);
-      return;
-    }
+  async function enableGyro(silent) {
+    if (gyroEnabled || typeof DeviceOrientationEvent === "undefined") return false;
     try {
       if (typeof DeviceOrientationEvent.requestPermission === "function") {
+        if (silent) return false;
         const res = await DeviceOrientationEvent.requestPermission();
         if (res !== "granted") {
-          gyroBtn.textContent = "DENEGADO";
-          setTimeout(() => { gyroBtn.textContent = "GIRO"; }, 1800);
-          return;
+          if (gyroState) gyroState.textContent = "DENEGADO";
+          setTimeout(syncGyroUI, 1600);
+          return false;
         }
       }
       gyroEnabled = true;
       gyroBaseAlpha = null;
       window.addEventListener("deviceorientation", handleOrientation);
-      gyroBtn.classList.add("btn-accent");
-      gyroBtn.textContent = "GIRO ON";
+      syncGyroUI();
+      return true;
     } catch {
-      gyroBtn.textContent = "SIN PERMISO";
-      setTimeout(() => { gyroBtn.textContent = "GIRO"; }, 1800);
+      if (!silent && gyroState) {
+        gyroState.textContent = "NO DISP";
+        setTimeout(syncGyroUI, 1600);
+      }
+      return false;
     }
+  }
+
+  async function toggleGyro() {
+    if (gyroEnabled) {
+      gyroEnabled = false;
+      gyroBaseAlpha = null;
+      window.removeEventListener("deviceorientation", handleOrientation);
+      syncGyroUI();
+      return;
+    }
+    await enableGyro(false);
   }
 
   function toggleVR() {
     vrMode = !vrMode;
     vrOverlay.classList.toggle("active", vrMode);
     document.body.classList.toggle("vr-mode", vrMode);
-    vrBtn.classList.toggle("btn-accent", vrMode);
-    vrBtn.textContent = vrMode ? "VR ON" : "VR";
+    syncVrUI();
     if (vrMode && OS.getCurrentView() !== "room") OS.switchView("room");
-    if (vrMode && !gyroEnabled && typeof DeviceOrientationEvent !== "undefined") {
-      toggleGyro();
+    if (vrMode && !gyroEnabled) enableGyro(false);
+  }
+
+  if (gyroBtn) gyroBtn.addEventListener("click", toggleGyro);
+  if (vrBtn) vrBtn.addEventListener("click", toggleVR);
+
+  const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.matchMedia("(pointer: coarse)").matches;
+  if (isMobile && typeof DeviceOrientationEvent !== "undefined") {
+    if (typeof DeviceOrientationEvent.requestPermission === "function") {
+      const armIOS = () => {
+        enableGyro(false);
+        roomView.removeEventListener("pointerdown", armIOS);
+      };
+      roomView.addEventListener("pointerdown", armIOS, { once: true });
+    } else {
+      enableGyro(true);
     }
   }
 
-  gyroBtn.addEventListener("click", toggleGyro);
-  vrBtn.addEventListener("click", toggleVR);
-
+  syncGyroUI();
+  syncVrUI();
   requestAnimationFrame(renderRoom);
 })();
