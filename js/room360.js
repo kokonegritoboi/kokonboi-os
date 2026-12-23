@@ -195,6 +195,8 @@
       const hit = screenPxToUv(e.clientX, e.clientY);
       if (hit && hit.u >= 0.1987 && hit.u <= 0.2217 && hit.v >= 0.5570 && hit.v <= 0.6080) {
         OS.switchView("os");
+      } else if (hit && hit.u >= 0.6240 && hit.u <= 0.6668 && hit.v >= 0.5280 && hit.v <= 0.6235) {
+        OS.openRunner();
       }
     }
   };
@@ -234,6 +236,11 @@
     uniform vec3 uPcFwd;
     uniform vec3 uPcGlowCol;
     uniform float uPcIntensity;
+    uniform sampler2D uTvScreen;
+    uniform vec3 uTvPos;
+    uniform vec3 uTvFwd;
+    uniform vec3 uTvGlowCol;
+    uniform float uTvIntensity;
     uniform float uYaw;
     uniform float uPitch;
     uniform float uTanHalfFov;
@@ -406,6 +413,20 @@
         linearCol += litAlbedo * uPcGlowCol * (pcNdl * 0.78 + pcWrap * 0.22) * pcAtten * pcStrength;
       }
 
+      // Dynamic TV screen emissive light bouncing onto the sofa, floor, table, and wall
+      {
+        vec3 toTv = uTvPos - posF;
+        float dTv = length(toTv);
+        vec3 LTv = toTv / max(dTv, 0.0001);
+        float tvFrontFacing = smoothstep(-0.20, 0.52, dot(-LTv, uTvFwd));
+        float tvPulse = 0.92 + 0.08 * sin(uPcTime * 2.4 + 1.1);
+        float tvAtten = (1.0 / (1.0 + 3.8 * dTv * dTv + 5.8 * dTv * dTv * dTv * dTv)) * tvFrontFacing;
+        float tvNdl = max(dot(worldN, LTv), 0.0);
+        float tvWrap = max(0.0, (dot(worldN, LTv) + 0.48) / 1.48);
+        float tvStrength = mix(0.42, 1.75, uNightMix) * tvPulse * uTvIntensity;
+        linearCol += litAlbedo * uTvGlowCol * (tvNdl * 0.76 + tvWrap * 0.24) * tvAtten * tvStrength;
+      }
+
       vec3 mapped = acesToneMap(linearCol);
       vec3 finalSrgb = pow(mapped, vec3(1.0 / 2.2));
       vec3 orbHaloCol = uOrbColor * 0.85;
@@ -434,6 +455,26 @@
         }
       }
 
+      // Always-on live RUNNER.app arcade preview mapped onto the TV screen perspective quad
+      float tvU0 = 0.62402;
+      float tvU1 = 0.66675;
+      if (uv.x >= tvU0 && uv.x <= tvU1) {
+        float sx = (uv.x - tvU0) / (tvU1 - tvU0);
+        float tvVTop = mix(0.52930, 0.52832, sx);
+        float tvVBot = mix(0.62012, 0.62305, sx);
+        if (uv.y >= tvVTop && uv.y <= tvVBot) {
+          float sy = (uv.y - tvVTop) / (tvVBot - tvVTop);
+          vec2 tvScrUv = vec2(sx, sy);
+          vec3 tvCol = texture2D(uTvScreen, tvScrUv).rgb;
+          float edgeX = smoothstep(0.0, 0.018, sx) * smoothstep(1.0, 0.982, sx);
+          float edgeY = smoothstep(0.0, 0.028, sy) * smoothstep(1.0, 0.972, sy);
+          float tvMask = edgeX * edgeY;
+          float tvSheen = pow(clamp(1.0 - (sx * 0.62 + sy * 0.52), 0.0, 1.0), 3.0) * 0.06;
+          vec3 litTv = clamp(tvCol * mix(1.05, 1.20, uNightMix) + vec3(tvSheen), 0.0, 1.0);
+          finalSrgb = mix(finalSrgb, litTv, tvMask * 0.97);
+        }
+      }
+
       finalSrgb *= bandVis;
       gl_FragColor = vec4(finalSrgb, 1.0);
     }
@@ -449,7 +490,7 @@
     return s;
   }
 
-  let uYawL, uPitchL, uFovL, uAspectL, uOrbPosL, uOrbColorL, uMouseActiveL, uBandHalfLatL, uUseMapsL, uNightMixL, uPcTimeL, uPcPosL, uPcFwdL, uPcGlowColL, uPcIntensityL, pcTex = null, pcCanvas = null, pcCtx = null, lastPcDraw = 0, glReady = false, currentPossess = null;
+  let uYawL, uPitchL, uFovL, uAspectL, uOrbPosL, uOrbColorL, uMouseActiveL, uBandHalfLatL, uUseMapsL, uNightMixL, uPcTimeL, uPcPosL, uPcFwdL, uPcGlowColL, uPcIntensityL, uTvPosL, uTvFwdL, uTvGlowColL, uTvIntensityL, pcTex = null, pcCanvas = null, pcCtx = null, lastPcDraw = 0, tvTex = null, tvCanvas = null, tvCtx = null, lastTvDraw = 0, glReady = false, currentPossess = null;
   function initWebGL() {
     if (!gl) return;
     const prog = gl.createProgram();
@@ -504,6 +545,34 @@
     drawPcScreenCanvas();
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pcCanvas);
     gl.uniform1i(gl.getUniformLocation(prog, "uPcScreen"), 4);
+
+    // TV screen uniforms & world position (u=0.6454, v=0.5752, dist=1.76)
+    uTvPosL = gl.getUniformLocation(prog, "uTvPos");
+    uTvFwdL = gl.getUniformLocation(prog, "uTvFwd");
+    uTvGlowColL = gl.getUniformLocation(prog, "uTvGlowCol");
+    uTvIntensityL = gl.getUniformLocation(prog, "uTvIntensity");
+    gl.uniform3f(uTvGlowColL, 0.55, 0.90, 0.84);
+    gl.uniform1f(uTvIntensityL, 1.0);
+    const tvDir = uvToDir(0.6454, 0.5752);
+    gl.uniform3f(uTvPosL, tvDir[0] * 1.76, tvDir[1] * 1.76, tvDir[2] * 1.76);
+    gl.uniform3f(uTvFwdL, -tvDir[0], -tvDir[1], -tvDir[2]);
+
+    // Offscreen 512x288 live mini RUNNER.app arcade canvas (TEXTURE5)
+    tvCanvas = document.createElement("canvas");
+    tvCanvas.width = 512;
+    tvCanvas.height = 288;
+    tvCtx = tvCanvas.getContext("2d");
+    tvTex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, tvTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    drawTvScreenCanvas();
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, tvCanvas);
+    gl.uniform1i(gl.getUniformLocation(prog, "uTvScreen"), 5);
 
     gl.uniform1f(uBandHalfLatL, bandHalfLat);
     gl.uniform1f(uUseMapsL, useMaps ? 1.0 : 0.0);
@@ -718,99 +787,213 @@
       pcCtx.fill();
     });
 
-    // Possession overlay: ONLY the avatar's animated eyes take over the monitor
-    if (currentPossess && (currentPossess.phase === "inside" || currentPossess.phase === "enter" || currentPossess.phase === "exit")) {
-      const ph = currentPossess.phase;
-      const pColor = currentPossess.colorHex || "#d4f65b";
-      const rgb = currentPossess.colorRgb || [0.83, 0.96, 0.36];
-      const cr = Math.round(rgb[0] * 255);
-      const cg = Math.round(rgb[1] * 255);
-      const cb = Math.round(rgb[2] * 255);
+    // Possession overlay: ONLY the avatar's animated eyes take over the PC monitor
+    if (currentPossess && (!currentPossess.target || currentPossess.target === "pc")) {
+      drawPossessionOverlay(pcCtx, W, H, currentPossess);
+    }
+  }
 
-      let fade = 1.0;
-      if (ph === "enter") fade = Math.max(0, (currentPossess.progress - 0.55) / 0.45);
-      else if (ph === "exit") fade = Math.max(0, 1.0 - currentPossess.progress * 1.9);
+  function drawPossessionOverlay(ctx, W, H, possess) {
+    if (!possess || !(possess.phase === "inside" || possess.phase === "enter" || possess.phase === "exit")) return;
+    const ph = possess.phase;
+    const pColor = possess.colorHex || "#d4f65b";
+    const rgb = possess.colorRgb || [0.83, 0.96, 0.36];
+    const cr = Math.round(rgb[0] * 255);
+    const cg = Math.round(rgb[1] * 255);
+    const cb = Math.round(rgb[2] * 255);
 
-      if (fade > 0.01) {
-        // Dark takeover glass overlay so only the glowing eyes dominate the monitor
-        pcCtx.fillStyle = `rgba(5, 7, 10, ${(0.91 * fade).toFixed(3)})`;
-        pcCtx.fillRect(0, 0, W, H);
+    let fade = 1.0;
+    if (ph === "enter") fade = Math.max(0, (possess.progress - 0.55) / 0.45);
+    else if (ph === "exit") fade = Math.max(0, 1.0 - possess.progress * 1.9);
 
-        // Soft ambient glow in the avatar's color
-        const aura = pcCtx.createRadialGradient(W * 0.5, H * 0.5, 10, W * 0.5, H * 0.5, 195);
-        aura.addColorStop(0, `rgba(${cr},${cg},${cb},${(0.32 * fade).toFixed(3)})`);
-        aura.addColorStop(1, "rgba(0,0,0,0)");
-        pcCtx.fillStyle = aura;
-        pcCtx.fillRect(0, 0, W, H);
+    if (fade > 0.01) {
+      ctx.fillStyle = `rgba(5, 7, 10, ${(0.91 * fade).toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
 
-        // Subtle CRT/glass horizontal scanlines
-        pcCtx.fillStyle = `rgba(255,255,255,${(0.035 * fade).toFixed(3)})`;
-        for (let y = 0; y < H; y += 6) {
-          pcCtx.fillRect(0, y, W, 1.5);
-        }
+      const aura = ctx.createRadialGradient(W * 0.5, H * 0.5, 10, W * 0.5, H * 0.5, 195);
+      aura.addColorStop(0, `rgba(${cr},${cg},${cb},${(0.32 * fade).toFixed(3)})`);
+      aura.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = aura;
+      ctx.fillRect(0, 0, W, H);
 
-        // Animated eyes (synchronized gaze, blink, happy squint, and color)
-        const gazeX = (currentPossess.eyeX || 0) * 38;
-        const gazeY = (currentPossess.eyeY || 0) * 24;
-        const blink = currentPossess.blink || 0;
-        const eyeOpen = Math.max(0.08, 1.0 - Math.sin(blink * PI));
-        const breathe = 1.0 + Math.sin(performance.now() * 0.005) * 0.04;
-        const eyeW = 54 * breathe;
-        const eyeH = 74 * breathe * eyeOpen;
-        const eyeGap = 72;
-        const cy = H * 0.5 + gazeY;
+      ctx.fillStyle = `rgba(255,255,255,${(0.035 * fade).toFixed(3)})`;
+      for (let y = 0; y < H; y += 6) {
+        ctx.fillRect(0, y, W, 1.5);
+      }
 
-        pcCtx.save();
-        pcCtx.shadowColor = pColor;
-        pcCtx.shadowBlur = 28 * fade;
-        pcCtx.fillStyle = pColor;
-        pcCtx.strokeStyle = pColor;
-        pcCtx.globalAlpha = fade;
+      const gazeX = (possess.eyeX || 0) * 38;
+      const gazeY = (possess.eyeY || 0) * 24;
+      const blink = possess.blink || 0;
+      const eyeOpen = Math.max(0.08, 1.0 - Math.sin(blink * PI));
+      const breathe = 1.0 + Math.sin(performance.now() * 0.005) * 0.04;
+      const eyeW = 54 * breathe;
+      const eyeH = 74 * breathe * eyeOpen;
+      const eyeGap = 72;
+      const cy = H * 0.5 + gazeY;
 
-        [-1, 1].forEach(side => {
-          const ex = W * 0.5 + side * eyeGap + gazeX;
-          if (currentPossess.happy > 0.5 && eyeOpen > 0.45) {
-            // Happy ^ ^ eye arcs
-            pcCtx.lineWidth = 14;
-            pcCtx.lineCap = "round";
-            pcCtx.beginPath();
-            pcCtx.arc(ex, cy + 16, 28 * breathe, PI * 1.12, PI * 1.88);
-            pcCtx.stroke();
-          } else {
-            // Rounded pill eyes with dynamic blink
-            pcCtx.beginPath();
-            const rx = eyeW * 0.5;
-            const ry = Math.max(4, eyeH * 0.5);
-            pcCtx.roundRect(ex - rx, cy - ry, eyeW, Math.max(8, eyeH), Math.min(rx, ry));
-            pcCtx.fill();
+      ctx.save();
+      ctx.shadowColor = pColor;
+      ctx.shadowBlur = 28 * fade;
+      ctx.fillStyle = pColor;
+      ctx.strokeStyle = pColor;
+      ctx.globalAlpha = fade;
 
-            // Tiny bright specular sparkle inside each eye when open
-            if (eyeOpen > 0.5) {
-              pcCtx.save();
-              pcCtx.shadowBlur = 0;
-              pcCtx.fillStyle = "rgba(255,255,255,0.85)";
-              pcCtx.beginPath();
-              pcCtx.arc(ex - eyeW * 0.16, cy - eyeH * 0.2, 6, 0, TWO_PI);
-              pcCtx.fill();
-              pcCtx.restore();
-            }
+      [-1, 1].forEach(side => {
+        const ex = W * 0.5 + side * eyeGap + gazeX;
+        if (possess.happy > 0.5 && eyeOpen > 0.45) {
+          ctx.lineWidth = 14;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.arc(ex, cy + 16, 28 * breathe, PI * 1.12, PI * 1.88);
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          const rx = eyeW * 0.5;
+          const ry = Math.max(4, eyeH * 0.5);
+          ctx.roundRect(ex - rx, cy - ry, eyeW, Math.max(8, eyeH), Math.min(rx, ry));
+          ctx.fill();
+
+          if (eyeOpen > 0.5) {
+            ctx.save();
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = "rgba(255,255,255,0.85)";
+            ctx.beginPath();
+            ctx.arc(ex - eyeW * 0.16, cy - eyeH * 0.2, 6, 0, TWO_PI);
+            ctx.fill();
+            ctx.restore();
           }
-        });
-        pcCtx.restore();
-      }
+        }
+      });
+      ctx.restore();
+    }
 
-      // Portal ripple ring when diving in or popping back out
-      const rip = currentPossess.ripple || 0;
-      if (rip > 0.02) {
-        const rad = (ph === "enter" ? currentPossess.progress : (1 - currentPossess.progress)) * 210 + 24;
-        pcCtx.save();
-        pcCtx.strokeStyle = `rgba(${cr},${cg},${cb},${(rip * 0.9).toFixed(3)})`;
-        pcCtx.lineWidth = 4 + rip * 4;
-        pcCtx.beginPath();
-        pcCtx.arc(W * 0.5, H * 0.5, rad, 0, TWO_PI);
-        pcCtx.stroke();
-        pcCtx.restore();
+    const rip = possess.ripple || 0;
+    if (rip > 0.02) {
+      const rad = (ph === "enter" ? possess.progress : (1 - possess.progress)) * 210 + 24;
+      ctx.save();
+      ctx.strokeStyle = `rgba(${cr},${cg},${cb},${(rip * 0.9).toFixed(3)})`;
+      ctx.lineWidth = 4 + rip * 4;
+      ctx.beginPath();
+      ctx.arc(W * 0.5, H * 0.5, rad, 0, TWO_PI);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawTvScreenCanvas() {
+    if (!tvCtx || !tvCanvas) return;
+    const W = tvCanvas.width, H = tvCanvas.height;
+    const t = performance.now() * 0.001;
+
+    // Brutalist dark arcade sky
+    const bg = tvCtx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, "#090c12");
+    bg.addColorStop(0.62, "#101a24");
+    bg.addColorStop(1, "#0a1412");
+    tvCtx.fillStyle = bg;
+    tvCtx.fillRect(0, 0, W, H);
+
+    // Subtle glowing horizon sun/moon
+    const sunG = tvCtx.createRadialGradient(W * 0.72, H * 0.52, 8, W * 0.72, H * 0.52, 115);
+    sunG.addColorStop(0, "rgba(139, 230, 213, 0.34)");
+    sunG.addColorStop(0.5, "rgba(212, 246, 91, 0.12)");
+    sunG.addColorStop(1, "rgba(0,0,0,0)");
+    tvCtx.fillStyle = sunG;
+    tvCtx.fillRect(0, 0, W, H);
+
+    // Scrolling perspective floor grid
+    const horizonY = H * 0.70;
+    tvCtx.strokeStyle = "rgba(139, 230, 213, 0.24)";
+    tvCtx.lineWidth = 1.2;
+    for (let i = 0; i < 6; i++) {
+      const f = ((i / 6) + (t * 0.45)) % 1;
+      const gy = horizonY + f * f * (H - horizonY);
+      tvCtx.beginPath(); tvCtx.moveTo(0, gy); tvCtx.lineTo(W, gy); tvCtx.stroke();
+    }
+    const scrollOff = (t * 140) % 48;
+    for (let x = -48; x <= W + 48; x += 48) {
+      const bx = x - scrollOff;
+      tvCtx.beginPath();
+      tvCtx.moveTo(W * 0.5 + (bx - W * 0.5) * 0.32, horizonY);
+      tvCtx.lineTo(bx, H);
+      tvCtx.stroke();
+    }
+
+    // Horizon laser bar
+    tvCtx.fillStyle = "#d4f65b";
+    tvCtx.fillRect(0, horizonY - 2, W, 3.5);
+
+    // Obstacles scrolling left
+    const obsSpeed = 195;
+    const period = 360;
+    const obs1X = W - ((t * obsSpeed) % period);
+    const obs2X = W - (((t * obsSpeed) + 190) % period);
+    const runnerX = 112;
+
+    // Jump arc when an obstacle approaches the runner
+    let jumpH = 0;
+    [obs1X, obs2X].forEach(ox => {
+      const dist = ox - runnerX;
+      if (dist > -45 && dist < 85) {
+        const u = 1.0 - Math.abs((dist - 20) / 65);
+        if (u > 0) jumpH = Math.max(jumpH, Math.sin(u * PI * 0.85) * 68);
       }
+    });
+
+    // Draw obstacles
+    [[obs1X, 26, 38, "#ff6b6b"], [obs2X, 22, 28, "#8be6d5"]].forEach(([ox, ow, oh, col]) => {
+      tvCtx.save();
+      tvCtx.fillStyle = col;
+      tvCtx.shadowColor = col;
+      tvCtx.shadowBlur = 12;
+      tvCtx.beginPath();
+      tvCtx.roundRect(ox, horizonY - oh - 2, ow, oh, 6);
+      tvCtx.fill();
+      tvCtx.restore();
+    });
+
+    // Mini running orb player
+    const ry = horizonY - 22 - jumpH;
+    tvCtx.save();
+    tvCtx.fillStyle = "#d4f65b";
+    tvCtx.shadowColor = "#d4f65b";
+    tvCtx.shadowBlur = 18;
+    tvCtx.beginPath();
+    tvCtx.arc(runnerX, ry, 18, 0, TWO_PI);
+    tvCtx.fill();
+    tvCtx.shadowBlur = 0;
+    tvCtx.fillStyle = "#0b0d09";
+    tvCtx.fillRect(runnerX + 3, ry - 6, 4.5, 9);
+    tvCtx.fillRect(runnerX + 10, ry - 6, 4.5, 9);
+    tvCtx.restore();
+
+    // HUD: RUNNER.app title + live score
+    tvCtx.fillStyle = "rgba(255,255,255,0.92)";
+    tvCtx.font = "800 26px 'Unbounded', 'Plus Jakarta Sans', sans-serif";
+    tvCtx.textAlign = "left";
+    tvCtx.fillText("RUNNER", 28, 48);
+    tvCtx.fillStyle = "#d4f65b";
+    tvCtx.font = "700 13px 'JetBrains Mono', monospace";
+    tvCtx.fillText(".APP  //  CLICK PARA JUGAR", 28, 70);
+
+    const score = String(Math.floor(t * 28) % 99999).padStart(5, "0");
+    tvCtx.textAlign = "right";
+    tvCtx.fillStyle = "#8be6d5";
+    tvCtx.font = "700 20px 'JetBrains Mono', monospace";
+    tvCtx.fillText(score, W - 28, 48);
+    tvCtx.fillStyle = "rgba(255,255,255,0.5)";
+    tvCtx.font = "600 11px 'JetBrains Mono', monospace";
+    tvCtx.fillText("LIVE ARCADE", W - 28, 66);
+
+    // Subtle CRT scanlines
+    tvCtx.fillStyle = "rgba(255,255,255,0.032)";
+    for (let y = 0; y < H; y += 6) {
+      tvCtx.fillRect(0, y, W, 1.5);
+    }
+
+    // Possession overlay: ONLY the avatar's animated eyes take over the TV
+    if (currentPossess && currentPossess.target === "tv") {
+      drawPossessionOverlay(tvCtx, W, H, currentPossess);
     }
   }
 
@@ -852,9 +1035,12 @@
       }
       orbActive += (lightStrength - orbActive) * 0.14;
 
-      const isPossessing = Boolean(currentPossess && (currentPossess.phase === "inside" || currentPossess.phase === "enter" || currentPossess.phase === "exit"));
+      const isPossessingAny = Boolean(currentPossess && (currentPossess.phase === "inside" || currentPossess.phase === "enter" || currentPossess.phase === "exit"));
+      const isPossessingPc = isPossessingAny && (!currentPossess.target || currentPossess.target === "pc");
+      const isPossessingTv = isPossessingAny && currentPossess.target === "tv";
       const tSecNow = nowMs * 0.001;
-      if (isPossessing && currentPossess.colorRgb) {
+
+      if (isPossessingPc && currentPossess.colorRgb) {
         const pr = currentPossess.colorRgb;
         const boost = currentPossess.phase === "inside" ? 1.55 : (1.1 + (currentPossess.ripple || 0) * 0.9);
         gl.uniform3f(uPcGlowColL, pr[0], pr[1], pr[2]);
@@ -865,18 +1051,37 @@
         gl.uniform1f(uPcIntensityL, 1.0);
       }
 
+      if (isPossessingTv && currentPossess.colorRgb) {
+        const tr = currentPossess.colorRgb;
+        const tvBoost = currentPossess.phase === "inside" ? 1.65 : (1.15 + (currentPossess.ripple || 0) * 0.95);
+        gl.uniform3f(uTvGlowColL, tr[0], tr[1], tr[2]);
+        gl.uniform1f(uTvIntensityL, tvBoost);
+      } else {
+        const tMix = 0.5 + 0.5 * Math.sin(tSecNow * 1.15);
+        gl.uniform3f(uTvGlowColL, 0.54 + (0.83 - 0.54) * tMix, 0.90 + (0.96 - 0.90) * tMix, 0.83 + (0.36 - 0.83) * tMix);
+        gl.uniform1f(uTvIntensityL, 1.0);
+      }
+
       gl.uniform3f(uOrbPosL, orbPos[0], orbPos[1], orbPos[2]);
       gl.uniform3f(uOrbColorL, orbCol[0], orbCol[1], orbCol[2]);
       gl.uniform1f(uMouseActiveL, vrMode ? 0.0 : orbActive);
       gl.uniform1f(uNightMixL, nightMix);
       gl.uniform1f(uPcTimeL, tSecNow);
-      const pcRefreshMs = isPossessing ? 16 : 500;
+      const pcRefreshMs = isPossessingPc ? 16 : 500;
       if (pcTex && pcCanvas && nowMs - lastPcDraw >= pcRefreshMs) {
         lastPcDraw = nowMs;
         drawPcScreenCanvas();
         gl.activeTexture(gl.TEXTURE4);
         gl.bindTexture(gl.TEXTURE_2D, pcTex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pcCanvas);
+      }
+      const tvRefreshMs = isPossessingTv ? 16 : 33;
+      if (tvTex && tvCanvas && nowMs - lastTvDraw >= tvRefreshMs) {
+        lastTvDraw = nowMs;
+        drawTvScreenCanvas();
+        gl.activeTexture(gl.TEXTURE5);
+        gl.bindTexture(gl.TEXTURE_2D, tvTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, tvCanvas);
       }
 
       if (vrMode) {
