@@ -1,11 +1,14 @@
-// KOKO OS — Self-Contained 3D Depth-Aware Autonomous 3-Eye Avatar Orb
-// Reliable persistence (localStorage), customizable name, exact 3-eye triangle geometry
-// (left -25°, right +25°, center top 0°), distortion-free uniform perspective scaling,
-// and clean whole-body depth occlusion behind 360° room objects (no half-body fade).
+// KOKO OS — Self-Contained 3D Autonomous 3-Eye Avatar Orb with TRUE Per-Pixel Depth Clipping
+// Exact 3-eye triangle geometry (left -25°, right +25°, center top 0°), editable name,
+// reliable localStorage persistence, distortion-free uniform perspective scaling,
+// and real-time per-pixel depth-map silhouette clipping against room objects (depth.jpg).
 (function () {
   const PI = Math.PI;
   const TWO_PI = Math.PI * 2;
   const STORAGE_KEY = "koko_avatar_cfg_v2";
+  const CANVAS_SIZE = 240;     // crisp HiDPI backing resolution
+  const BOX_CSS_PX = 92;       // CSS bounding box (includes glow margin)
+  const MASK_RES = 56;         // per-pixel depth mask grid (56x56 = 3136 samples, <0.2ms/frame)
 
   const SHAPE_POOL = ["blob", "sparkle", "orb", "squircle", "star", "gem", "cloud", "clover", "hex", "ghost"];
   const SHAPE_LABELS = {
@@ -71,7 +74,7 @@
     ];
   }
 
-  function getBodyPath(shapeId) {
+  function getBodyPathStr(shapeId) {
     switch (shapeId) {
       case "orb":
         return "M 0,-84 A 84,84 0 1,0 0,84 A 84,84 0 1,0 0,-84 Z";
@@ -110,7 +113,7 @@
     }
   }
 
-  function getEyePath(shape, w, h) {
+  function getEyePathStr(shape, w, h) {
     const hw = w / 2;
     const hh = h / 2;
     if (shape === "oval") {
@@ -118,6 +121,19 @@
     }
     const r = Math.min(hw, hh);
     return `M ${-hw + r},${-hh} L ${hw - r},${-hh} A ${r},${r} 0 0,1 ${hw},${-hh + r} L ${hw},${hh - r} A ${r},${r} 0 0,1 ${hw - r},${hh} L ${-hw + r},${hh} A ${r},${r} 0 0,1 ${-hw},${hh - r} L ${-hw},${-hh + r} A ${r},${r} 0 0,1 ${-hw + r},${-hh} Z`;
+  }
+
+  const bodyPathCache = {};
+  function getBodyPath2D(shapeId) {
+    if (!bodyPathCache[shapeId]) bodyPathCache[shapeId] = new Path2D(getBodyPathStr(shapeId));
+    return bodyPathCache[shapeId];
+  }
+
+  const eyePathCache = {};
+  function getEyePath2D(shape, w, h) {
+    const k = `${shape}_${w}_${h}`;
+    if (!eyePathCache[k]) eyePathCache[k] = new Path2D(getEyePathStr(shape, w, h));
+    return eyePathCache[k];
   }
 
   // ===== Saved Configuration (Strict Validation + Instant Persistence) =====
@@ -175,68 +191,6 @@
     return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
   }
 
-  // ===== DOM Mount =====
-  const avatarEl = document.getElementById("koko-avatar");
-  const openCustomBtn = document.getElementById("avatar-custom-btn");
-  const customizerEl = document.getElementById("avatar-customizer");
-
-  let orbColorRgb = hexToRgbNorm(cfg.color);
-  let svgEl = null;
-  let nameTagEl = null;
-  let bodyPathEl = null;
-  let eyeNodes = [];
-  let customizerOpen = false;
-
-  // Animation state (stable, zero CSS transform distortion)
-  let gazeX = 0, gazeY = 0;
-  let targetGazeX = 0, targetGazeY = 0;
-  let blinkPhase = 0;
-  let blinkAmount = 0;
-  let blinkTimer = 3.2;
-  let pokeBounce = 0;
-
-  function updateAvatarGlow() {
-    if (!avatarEl) return;
-    const [r, g, b] = orbColorRgb.map(v => Math.round(v * 255));
-    if (svgEl) {
-      svgEl.style.filter = `drop-shadow(0 0 12px rgba(${r},${g},${b},0.72)) drop-shadow(0 0 24px rgba(${r},${g},${b},0.34))`;
-    }
-  }
-
-  function buildAvatarDOM() {
-    if (!avatarEl) return;
-    const eyes = getEyeLayout(cfg.eyeCount);
-    const eyesMarkup = eyes.map((e, idx) => `
-      <g class="koko-eye" data-eye-idx="${idx}" transform="translate(${e.x} ${e.y}) rotate(${e.rot})">
-        <path d="${getEyePath(e.shape, e.w, e.h)}" fill="#111317" />
-        <g class="koko-pupil">
-          <circle cx="0" cy="0" r="${(Math.min(e.w, e.h) * 0.22).toFixed(2)}" fill="#ffffff" />
-          <circle cx="-1.3" cy="-1.3" r="1.2" fill="#ffffff" opacity="0.92" />
-        </g>
-      </g>
-    `).join("");
-
-    avatarEl.innerHTML = `
-      <div class="koko-avatar-name ${cfg.showName ? "" : "hidden"}" id="koko-avatar-name">${escapeHtml(cfg.name)}</div>
-      <svg class="koko-avatar-svg" viewBox="-115 -115 230 230" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        <path id="koko-body-path" d="${getBodyPath(cfg.shape)}" fill="${cfg.color}" />
-        <g id="koko-eyes-group">${eyesMarkup}</g>
-      </svg>
-    `;
-
-    svgEl = avatarEl.querySelector(".koko-avatar-svg");
-    nameTagEl = avatarEl.querySelector("#koko-avatar-name");
-    bodyPathEl = avatarEl.querySelector("#koko-body-path");
-    eyeNodes = Array.from(avatarEl.querySelectorAll(".koko-eye")).map((g, i) => ({
-      el: g,
-      pupil: g.querySelector(".koko-pupil"),
-      base: eyes[i]
-    }));
-
-    updateAvatarGlow();
-    updateFaceFrame();
-  }
-
   function escapeHtml(str) {
     return String(str || "")
       .replace(/&/g, "&amp;")
@@ -245,28 +199,51 @@
       .replace(/"/g, "&quot;");
   }
 
-  function updateFaceFrame() {
-    if (!eyeNodes.length) return;
-    const moodOpen = cfg.mood === "sleepy" ? 0.56 : cfg.mood === "happy" ? 1.06 : 1.0;
-    const blinkScale = Math.max(0.08, 1.0 - blinkAmount * 0.92);
-    const scaleY = Math.max(0.08, moodOpen * blinkScale);
+  // ===== DOM Mount (HiDPI Canvas for Per-Pixel Depth Masking) =====
+  const avatarEl = document.getElementById("koko-avatar");
+  const openCustomBtn = document.getElementById("avatar-custom-btn");
+  const customizerEl = document.getElementById("avatar-customizer");
 
-    for (let i = 0; i < eyeNodes.length; i++) {
-      const node = eyeNodes[i];
-      const e = node.base;
-      node.el.setAttribute("transform", `translate(${e.x} ${e.y}) rotate(${e.rot}) scale(1 ${scaleY.toFixed(3)})`);
-      if (node.pupil) {
-        const px = gazeX * e.w * 0.19;
-        const py = gazeY * e.h * 0.17;
-        node.pupil.setAttribute("transform", `translate(${px.toFixed(2)} ${py.toFixed(2)})`);
-        node.pupil.style.opacity = scaleY > 0.28 ? "1" : "0";
-      }
-    }
+  let orbColorRgb = hexToRgbNorm(cfg.color);
+  let avatarCanvas = null;
+  let avatarCtx = null;
+  let nameTagEl = null;
+  let customizerOpen = false;
+
+  // Offscreen per-pixel depth mask canvas
+  const maskCanvas = document.createElement("canvas");
+  maskCanvas.width = MASK_RES;
+  maskCanvas.height = MASK_RES;
+  const maskCtx = maskCanvas.getContext("2d");
+  const maskImgData = maskCtx.createImageData(MASK_RES, MASK_RES);
+
+  // Animation state
+  let gazeX = 0, gazeY = 0;
+  let targetGazeX = 0, targetGazeY = 0;
+  let blinkPhase = 0;
+  let blinkAmount = 0;
+  let blinkTimer = 3.2;
+  let pokeBounce = 0;
+
+  function buildAvatarDOM() {
+    if (!avatarEl) return;
+    avatarEl.style.width = `${BOX_CSS_PX}px`;
+    avatarEl.style.height = `${BOX_CSS_PX}px`;
+    avatarEl.innerHTML = `
+      <div class="koko-avatar-name ${cfg.showName ? "" : "hidden"}" id="koko-avatar-name">${escapeHtml(cfg.name)}</div>
+      <canvas class="koko-avatar-canvas" width="${CANVAS_SIZE}" height="${CANVAS_SIZE}" aria-hidden="true"></canvas>
+    `;
+    avatarCanvas = avatarEl.querySelector(".koko-avatar-canvas");
+    avatarCtx = avatarCanvas.getContext("2d");
+    avatarCanvas.style.width = `${BOX_CSS_PX}px`;
+    avatarCanvas.style.height = `${BOX_CSS_PX}px`;
+    avatarCanvas.style.display = "block";
+    avatarCanvas.style.pointerEvents = "none";
+    nameTagEl = avatarEl.querySelector("#koko-avatar-name");
   }
-
   buildAvatarDOM();
 
-  // ===== Depth Map Sampler (matches room360.js shader exactly) =====
+  // ===== Depth Map Sampler (matches room360.js shader 1:1) =====
   let depthData = null;
   let depthW = 0;
   let depthH = 0;
@@ -287,16 +264,6 @@
     depthH = h;
   }
 
-  function dirToUv(dx, dy, dz) {
-    const halfLat = getBandHalfLat();
-    const lon = Math.atan2(dx, -dz);
-    const lat = Math.asin(Math.max(-1.0, Math.min(1.0, dy)));
-    let u = lon / TWO_PI + 0.5;
-    u = u - Math.floor(u);
-    const v = Math.max(0.002, Math.min(0.998, 0.5 - lat / (2.0 * halfLat)));
-    return [u, v];
-  }
-
   function sampleDepthDist(u, v) {
     if (!depthData || !depthW || !depthH) return 1.55;
     const uu = u - Math.floor(u);
@@ -315,6 +282,150 @@
     return [c * Math.sin(lon) * dist, Math.sin(lat) * dist, -c * Math.cos(lon) * dist];
   }
 
+  function smoothstep(edge0, edge1, x) {
+    const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+  }
+
+  // ===== Render Avatar Frame with TRUE Per-Pixel Depth Masking =====
+  function drawAvatarWithDepthMask(cam, screenPxX, screenPxY, perspScale, tiltDeg, avatarDist) {
+    if (!avatarCtx) return { anyVisible: true, topVisible: true };
+
+    const ctx = avatarCtx;
+    ctx.save();
+    ctx.globalCompositeOperation = "source-over";
+    ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+
+    // 1. Draw avatar body + 3 eyes + glow centered inside CANVAS_SIZE
+    const [r, g, b] = orbColorRgb.map(v => Math.round(v * 255));
+    const unitScale = CANVAS_SIZE / 250; // matches ~250 viewBox including glow margin
+    ctx.save();
+    ctx.translate(CANVAS_SIZE * 0.5, CANVAS_SIZE * 0.5);
+    ctx.rotate((tiltDeg * PI) / 180);
+    ctx.scale(unitScale, unitScale);
+
+    // Soft colored glow
+    ctx.shadowColor = `rgba(${r},${g},${b},0.78)`;
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = cfg.color;
+    ctx.fill(getBodyPath2D(cfg.shape));
+    ctx.shadowBlur = 0;
+
+    // Draw exact eyes (3-eye triangle: -25°, +25°, center top 0°)
+    const eyes = getEyeLayout(cfg.eyeCount);
+    const moodOpen = cfg.mood === "sleepy" ? 0.56 : cfg.mood === "happy" ? 1.06 : 1.0;
+    const blinkScale = Math.max(0.08, 1.0 - blinkAmount * 0.92);
+    const eyeScaleY = Math.max(0.08, moodOpen * blinkScale);
+
+    for (let i = 0; i < eyes.length; i++) {
+      const e = eyes[i];
+      ctx.save();
+      ctx.translate(e.x, e.y);
+      ctx.rotate((e.rot * PI) / 180);
+      ctx.scale(1, eyeScaleY);
+      ctx.fillStyle = "#111317";
+      ctx.fill(getEyePath2D(e.shape, e.w, e.h));
+
+      if (eyeScaleY > 0.28) {
+        const px = gazeX * e.w * 0.19;
+        const py = gazeY * e.h * 0.17;
+        const pr = Math.min(e.w, e.h) * 0.22;
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, TWO_PI);
+        ctx.fill();
+        ctx.globalAlpha = 0.92;
+        ctx.beginPath();
+        ctx.arc(px - 1.3, py - 1.3, 1.2, 0, TWO_PI);
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // 2. Apply TRUE per-pixel depth mask using room360.js exact ray projection
+    let visibleSamples = MASK_RES * MASK_RES;
+    let topVisibleSum = 1;
+    if (depthData) {
+      const { yaw: camYaw, pitch: camPitch, aspect, tanHalfFov, viewportW, viewportH } = cam;
+      const vw = viewportW || window.innerWidth;
+      const vh = viewportH || window.innerHeight;
+      const halfLat = getBandHalfLat();
+      const invTwoBand = 1.0 / (2.0 * halfLat);
+      const cp = Math.cos(camPitch), sp = Math.sin(camPitch);
+      const cy = Math.cos(camYaw), sy = Math.sin(camYaw);
+
+      const boxDrawPx = BOX_CSS_PX * perspScale;
+      const leftPx = screenPxX - boxDrawPx * 0.5;
+      const topPx = screenPxY - boxDrawPx * 0.5;
+      const stepPx = boxDrawPx / MASK_RES;
+
+      const data = maskImgData.data;
+      visibleSamples = 0;
+      let topSum = 0;
+      let topCount = 0;
+
+      for (let iy = 0; iy < MASK_RES; iy++) {
+        const syPx = topPx + (iy + 0.5) * stepPx;
+        const ndcY = 1.0 - (syPx / vh) * 2.0;
+        const ryBase = ndcY * tanHalfFov;
+
+        for (let ix = 0; ix < MASK_RES; ix++) {
+          const sxPx = leftPx + (ix + 0.5) * stepPx;
+          const ndcX = (sxPx / vw) * 2.0 - 1.0;
+          const rxBase = ndcX * aspect * tanHalfFov;
+          const rzBase = -1.0;
+
+          // Normalize camera ray (identical to room360.js ndcToRay)
+          const invLen = 1.0 / Math.hypot(rxBase, ryBase, rzBase);
+          const dx = rxBase * invLen;
+          const dy = ryBase * invLen;
+          const dz = rzBase * invLen;
+
+          const d1y = cp * dy - sp * dz;
+          const d1z = sp * dy + cp * dz;
+          const rdx = cy * dx - sy * d1z;
+          const rdy = d1y;
+          const rdz = sy * dx + cy * d1z;
+
+          const lon = Math.atan2(rdx, -rdz);
+          const lat = Math.asin(Math.max(-1.0, Math.min(1.0, rdy)));
+          const u = lon / TWO_PI + 0.5;
+          const v = Math.max(0.002, Math.min(0.998, 0.5 - lat * invTwoBand));
+
+          const sDist = sampleDepthDist(u, v);
+          // Razor-clean anti-aliased edge: 1.0 in front of furniture, 0.0 behind furniture
+          const a = smoothstep(0.025, -0.025, avatarDist - sDist);
+          const pIdx = (iy * MASK_RES + ix) * 4;
+          data[pIdx] = 255;
+          data[pIdx + 1] = 255;
+          data[pIdx + 2] = 255;
+          data[pIdx + 3] = Math.round(a * 255);
+
+          if (a > 0.2) visibleSamples++;
+          if (iy < 12 && ix > 16 && ix < 40) {
+            topSum += a;
+            topCount++;
+          }
+        }
+      }
+      topVisibleSum = topCount > 0 ? topSum / topCount : 1;
+
+      maskCtx.putImageData(maskImgData, 0, 0);
+      ctx.globalCompositeOperation = "destination-in";
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(maskCanvas, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      ctx.globalCompositeOperation = "source-over";
+    }
+
+    ctx.restore();
+    return {
+      anyVisible: visibleSamples > 24,
+      topVisible: topVisibleSum > 0.35
+    };
+  }
+
   // ===== Continuous 3D Autonomous Flight State =====
   let wpIdx = 0;
   let pos = uvDistToWorld(0.495, 0.48, 1.15);
@@ -322,8 +433,6 @@
   let targetPos = uvDistToWorld(0.61, 0.56, 1.25);
   let pauseTimer = 1.4;
   let smoothTiltZ = 0;
-  let isBehindObject = false;
-  let wholeBodyAlpha = 1.0;
   let orbIntensity = 0.94;
 
   function pickNextTarget() {
@@ -338,9 +447,10 @@
 
     let desiredDist = wp.rMin + Math.random() * (wp.rMax - wp.rMin);
     if (wp.behindOk) {
-      desiredDist = Math.min(2.35, Math.max(0.88, Math.min(sceneDist + 0.30, desiredDist)));
+      // Orbit slightly behind sofa/rack/objects so dynamic silhouette clipping shines!
+      desiredDist = Math.min(2.35, Math.max(0.88, Math.min(sceneDist + 0.24, desiredDist)));
     } else {
-      desiredDist = Math.max(0.76, Math.min(sceneDist - 0.24, desiredDist));
+      desiredDist = Math.max(0.76, Math.min(sceneDist - 0.22, desiredDist));
     }
     targetPos = uvDistToWorld(u, v, desiredDist);
   }
@@ -359,21 +469,17 @@
     if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return;
     cfg.color = hex.toLowerCase();
     orbColorRgb = hexToRgbNorm(cfg.color);
-    if (bodyPathEl) bodyPathEl.setAttribute("fill", cfg.color);
-    updateAvatarGlow();
     saveCfg();
   }
 
   function applyShape(shape) {
     if (!SHAPE_POOL.includes(shape)) return;
     cfg.shape = shape;
-    if (bodyPathEl) bodyPathEl.setAttribute("d", getBodyPath(shape));
     saveCfg();
   }
 
   function applyEyeCount(cnt) {
     cfg.eyeCount = cnt === 2 ? 2 : 3;
-    buildAvatarDOM();
     saveCfg();
   }
 
@@ -386,7 +492,6 @@
   function applyMood(moodId) {
     if (!MOOD_POOL.some(m => m.id === moodId)) return;
     cfg.mood = moodId;
-    updateFaceFrame();
     saveCfg();
   }
 
@@ -477,10 +582,8 @@
     customizerEl.querySelector("#av-done-btn").addEventListener("click", () => toggleCustomizer(false));
     customizerEl.querySelector("#av-poke-btn").addEventListener("click", triggerPoke);
 
-    const nameInp = customizerEl.querySelector("#av-name-input");
-    nameInp.addEventListener("input", e => applyName(e.target.value));
-    const showNameChk = customizerEl.querySelector("#av-show-name");
-    showNameChk.addEventListener("change", e => {
+    customizerEl.querySelector("#av-name-input").addEventListener("input", e => applyName(e.target.value));
+    customizerEl.querySelector("#av-show-name").addEventListener("change", e => {
       cfg.showName = e.target.checked;
       if (nameTagEl) nameTagEl.classList.toggle("hidden", !cfg.showName);
       saveCfg();
@@ -561,7 +664,7 @@
     openCustomBtn.addEventListener("click", () => toggleCustomizer());
   }
 
-  // ===== Per-Frame 3D Simulation, Clean Whole-Body Occlusion & Distortion-Free Scaling =====
+  // ===== Per-Frame 3D Simulation + Real-Time Per-Pixel Depth Clipping =====
   function step(now, dt, cam) {
     const { yaw: camYaw, pitch: camPitch, aspect, tanHalfFov, vrMode, viewActive, viewportW, viewportH } = cam;
     const clampedDt = Math.min(0.033, Math.max(0.001, dt));
@@ -583,7 +686,6 @@
       }
     }
 
-    // Smooth poke bounce decay (uniform scale only, zero skew distortion)
     if (pokeBounce > 0) {
       pokeBounce = Math.max(0, pokeBounce - clampedDt * 3.6);
     }
@@ -657,11 +759,12 @@
     let screenPxX = (viewportW || window.innerWidth) * 0.5;
     let screenPxY = (viewportH || window.innerHeight) * 0.5;
     let perspScale = cfg.scale;
+    let clipResult = { anyVisible: true, topVisible: true };
 
     if (visible) {
       const ndcX = (x1 / camDist) / (aspect * tanHalfFov);
       const ndcY = (y2 / camDist) / tanHalfFov;
-      if (Math.abs(ndcX) > 1.18 || Math.abs(ndcY) > 1.18) {
+      if (Math.abs(ndcX) > 1.22 || Math.abs(ndcY) > 1.22) {
         visible = false;
       } else {
         const vw = viewportW || window.innerWidth;
@@ -669,53 +772,38 @@
         screenPxX = (ndcX * 0.5 + 0.5) * vw;
         screenPxY = (0.5 - ndcY * 0.5) * vh;
 
-        // Clean uniform perspective scale based on real 3D distance
         const bounceBoost = pokeBounce > 0 ? Math.sin(pokeBounce * PI) * 0.16 : 0;
         perspScale = Math.max(0.36, Math.min(2.0, (1.26 / Math.max(0.48, camDist)) * cfg.scale)) * (1 + bounceBoost);
 
-        // Clean whole-body depth occlusion with hysteresis (NEVER cuts or fades half the body)
-        if (depthData) {
-          const [uC, vC] = dirToUv(pos[0] / avatarDist, pos[1] / avatarDist, pos[2] / avatarDist);
-          const sDist = sampleDepthDist(uC, vC);
-          const delta = avatarDist - sDist;
-          if (!isBehindObject && delta > 0.08) {
-            isBehindObject = true;
-          } else if (isBehindObject && delta < -0.02) {
-            isBehindObject = false;
-          }
-        } else {
-          isBehindObject = false;
-        }
-
-        const targetAlpha = isBehindObject ? 0.0 : 1.0;
-        wholeBodyAlpha += (targetAlpha - wholeBodyAlpha) * Math.min(1, clampedDt * 14);
-
-        // Subtle, distortion-free banking tilt (no rotateX/rotateY squash)
         const targetTilt = customizerOpen ? 0 : Math.max(-10, Math.min(10, vx1 * 18));
         smoothTiltZ += (targetTilt - smoothTiltZ) * Math.min(1, clampedDt * 6.5);
 
-        // Smooth eye gaze along movement vector
         targetGazeX = customizerOpen ? 0 : Math.max(-1, Math.min(1, vx1 * 2.0));
         targetGazeY = customizerOpen ? 0 : Math.max(-1, Math.min(1, -vy2 * 2.0));
         const gLerp = Math.min(1, clampedDt * 8.0);
         gazeX += (targetGazeX - gazeX) * gLerp;
         gazeY += (targetGazeY - gazeY) * gLerp;
-        updateFaceFrame();
+
+        // Draw crisp avatar AND clip it pixel-by-pixel against real depth.jpg silhouette
+        clipResult = drawAvatarWithDepthMask(cam, screenPxX, screenPxY, perspScale, smoothTiltZ, avatarDist);
       }
     }
 
     orbIntensity = 0.94 + Math.sin(tSec * 2.8) * 0.04;
 
     if (avatarEl) {
-      if (!visible || wholeBodyAlpha < 0.02) {
+      if (!visible || !clipResult.anyVisible) {
         avatarEl.style.opacity = "0";
         avatarEl.style.pointerEvents = "none";
       } else {
-        avatarEl.style.opacity = wholeBodyAlpha.toFixed(3);
-        avatarEl.style.pointerEvents = wholeBodyAlpha > 0.45 ? "auto" : "none";
+        avatarEl.style.opacity = "1";
+        avatarEl.style.pointerEvents = "auto";
         avatarEl.style.webkitMaskImage = "none";
         avatarEl.style.maskImage = "none";
-        avatarEl.style.transform = `translate3d(${screenPxX.toFixed(1)}px, ${screenPxY.toFixed(1)}px, 0) translate(-50%, -50%) rotate(${smoothTiltZ.toFixed(1)}deg) scale(${perspScale.toFixed(3)})`;
+        avatarEl.style.transform = `translate3d(${screenPxX.toFixed(1)}px, ${screenPxY.toFixed(1)}px, 0) translate(-50%, -50%) scale(${perspScale.toFixed(3)})`;
+      }
+      if (nameTagEl) {
+        nameTagEl.classList.toggle("hidden", !cfg.showName || !clipResult.topVisible);
       }
     }
 
@@ -724,11 +812,10 @@
       worldDir: [pos[0] / avatarDist, pos[1] / avatarDist, pos[2] / avatarDist],
       colorRgb: orbColorRgb,
       intensity: orbIntensity,
-      visible: visible && wholeBodyAlpha >= 0.02
+      visible: visible && clipResult.anyVisible
     };
   }
 
-  // Backward-compatible no-ops
   function onPointerMove() {}
   function onPointerLeave() {}
 
