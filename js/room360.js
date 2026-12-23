@@ -857,15 +857,6 @@
           ctx.roundRect(ex - rx, cy - ry, eyeW, Math.max(8, eyeH), Math.min(rx, ry));
           ctx.fill();
 
-          if (eyeOpen > 0.5) {
-            ctx.save();
-            ctx.shadowBlur = 0;
-            ctx.fillStyle = "rgba(255,255,255,0.85)";
-            ctx.beginPath();
-            ctx.arc(ex - eyeW * 0.16, cy - eyeH * 0.2, 6, 0, TWO_PI);
-            ctx.fill();
-            ctx.restore();
-          }
         }
       });
       ctx.restore();

@@ -860,7 +860,7 @@ function step(now, dt, cam) {
     pokeBounce = Math.max(0, pokeBounce - clampedDt * 3.6);
   }
 
-  // Autonomous flight & screen possession state machine (PC / TV)
+  // Autonomous flight & PC monitor possession state machine
   let possessScaleMul = 1.0;
   let possessOpacityMul = 1.0;
   let possessLightBoost = 1.0;
@@ -929,7 +929,7 @@ function step(now, dt, cam) {
     }
   } else if (possessPhase === "inside") {
     const glassPos = getPossessCoords().glass;
-    const dur = 5.4;
+    const dur = 14.0;
     possessTimer += clampedDt;
     possessProgress = Math.min(1, possessTimer / dur);
     pos[0] = glassPos[0];
@@ -937,9 +937,9 @@ function step(now, dt, cam) {
     pos[2] = glassPos[2];
     possessScaleMul = 0.0;
     possessOpacityMul = 0.0;
-    possessLightBoost = 0.0; // The screen light takes over in the avatar's color
+    possessLightBoost = 0.0; // The monitor light takes over in the avatar's color
 
-    // Animated eyes inside the screen
+    // Animated eyes inside the monitor
     possessEyeMoveTimer -= clampedDt;
     if (possessEyeMoveTimer <= 0) {
       possessEyeMoveTimer = 0.65 + Math.random() * 0.85;
@@ -951,7 +951,7 @@ function step(now, dt, cam) {
         possessTargetEyeX = (Math.random() - 0.5) * 1.5;
         possessTargetEyeY = (Math.random() - 0.5) * 0.72;
       }
-      possessHappy = (possessTimer > 2.8 && Math.random() < 0.45) ? 1.0 : 0.0;
+      possessHappy = (possessTimer > 6.0 && Math.random() < 0.45) ? 1.0 : 0.0;
     }
     possessEyeX += (possessTargetEyeX - possessEyeX) * Math.min(1, clampedDt * 8.5);
     possessEyeY += (possessTargetEyeY - possessEyeY) * Math.min(1, clampedDt * 8.5);
