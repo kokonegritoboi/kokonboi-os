@@ -15,12 +15,9 @@ window.KOKO_DATA = {
   },
   hotspots: [
     { label: "PC // KOKO OS", u: 0.212, v: 0.585, action: "os" },
-    { label: "PROPIO // ARCHIVE", u: 0.285, v: 0.545, action: "propio" },
     { label: "ARTE & CUADROS", u: 0.448, v: 0.545, action: "content" },
-    { label: "VENTANA // DÍA·NOCHE", u: 0.545, v: 0.465, action: "theme" },
     { label: "TV // RUNNER", u: 0.648, v: 0.575, action: "runner" },
-    { label: "AUDIO // BEATS", u: 0.692, v: 0.605, action: "player" },
-    { label: "CONTACTO", u: 0.760, v: 0.710, action: "contact" }
+    { label: "VENTANA // DÍA·NOCHE", u: 0.805, v: 0.440, action: "theme" }
   ],
   profile: {
     name: "Oscar Eduardo Contreras Casique",
@@ -76,7 +73,7 @@ window.KOKO_DATA = {
       category: "video",
       tag: "VIDEO",
       role: "Guión · Edición · Color",
-      tools: ["DaVinci Resolve", "Blender"],
+      tools: ["DaVinci Resolve", "Muse"],
       desc: "Piezas cortas con hooks ultra condensados, estética 35mm / CCTV y cámara abierta de estudio.",
       links: []
     },
@@ -86,7 +83,7 @@ window.KOKO_DATA = {
       category: "imagen",
       tag: "EVENTO",
       role: "Concepto · Flyers · Visuales",
-      tools: ["Affinity", "Next.js", "Supabase"],
+      tools: ["Affinity", "Next.js", "Supabase", "GitHub", "Gemini"],
       desc: "Experiencias y fiestas con identidad gráfica propia y ecosistema digital D3KO App.",
       links: []
     },
@@ -96,7 +93,7 @@ window.KOKO_DATA = {
       category: "imagen",
       tag: "IMAGEN",
       role: "Diseño Gráfico",
-      tools: ["Affinity", "Blender"],
+      tools: ["Affinity", "Muse"],
       desc: "Portadas, pósters, stickers modulares e identidad visual para música y eventos.",
       links: []
     },
@@ -106,7 +103,7 @@ window.KOKO_DATA = {
       category: "video",
       tag: "APP / 3D",
       role: "Web AR/VR · Interacción",
-      tools: ["Next.js", "Blender"],
+      tools: ["Next.js", "GitHub", "Claude"],
       desc: "Experimento web para replicar controles por gestos estilo Vision Pro usando visor genérico y teléfono.",
       links: [{ label: "GitHub", url: "https://github.com/kokonegritoboi" }]
     },
@@ -116,7 +113,7 @@ window.KOKO_DATA = {
       category: "imagen",
       tag: "APP",
       role: "Next.js + Supabase",
-      tools: ["Next.js", "Supabase", "Affinity"],
+      tools: ["Next.js", "Supabase", "Affinity", "GitHub", "Gemini", "Claude"],
       desc: "App doméstica gamificada con rutinas y notificaciones Web Push reales.",
       links: []
     }
@@ -127,7 +124,10 @@ window.KOKO_DATA = {
     "Affinity": { code: "GFX-03", subtitle: "Flyers, portadas, identidad gráfica y sistemas UI en Affinity." },
     "Next.js": { code: "DEV-04", subtitle: "Apps web interactivas y portafolios desplegados con Next.js." },
     "Supabase": { code: "DB-05", subtitle: "Bases de datos, auth y notificaciones en tiempo real con Supabase." },
-    "Blender": { code: "3D-06", subtitle: "Escenas 3D, renders espaciales y prototipos hechos en Blender." }
+    "GitHub": { code: "GIT-06", subtitle: "Repositorios, código abierto y despliegues en GitHub Pages." },
+    "Gemini": { code: "AI-07", subtitle: "Flujos de investigación, visión, audio y automatización con Gemini." },
+    "Claude": { code: "AI-08", subtitle: "Arquitectura, edición fina y código asistido con Claude." },
+    "Muse": { code: "APP-09", subtitle: "Referencia creativa, tableros visuales y curaduría en Muse." }
   },
   folders: {
     propio: {

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=12" />
+  <link rel="stylesheet" href="styles.css?v=14" />
   <link rel="stylesheet" href="avatar-v3.css?v=2" />
 </head>
 <body>
@@ -76,8 +76,18 @@
     <div class="os-wallpaper-art" aria-hidden="true">
       <div class="wp-grid-overlay"></div>
       <div class="os-hero-clock">
-        <div class="hero-time" id="os-clock">00:00</div>
-        <div class="hero-date" id="os-date">MIÉ · 22 DIC</div>
+        <div class="clock-squircle" id="os-clock" aria-label="Reloj">
+          <div class="clock-digits" aria-hidden="true">
+            <span id="os-h1">0</span><span id="os-h2">0</span>
+            <span id="os-m1">0</span><span id="os-m2">0</span>
+          </div>
+          <svg class="clock-hands" viewBox="0 0 100 100" aria-hidden="true">
+            <line id="hand-hour" x1="50" y1="50" x2="50" y2="27" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" />
+            <line id="hand-min" x1="50" y1="50" x2="50" y2="17" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" />
+            <circle cx="50" cy="50" r="2.6" fill="#ffffff" />
+          </svg>
+        </div>
+        <div class="hero-date" id="os-date">MAR · 22 DIC</div>
         <div class="hero-brand">KOKO <span>.kokonboi</span></div>
       </div>
     </div>
@@ -127,11 +137,32 @@
         <span class="desk-ico-label">Supabase</span>
       </button>
 
-      <button class="desk-icon" data-tool="Blender" type="button">
-        <span class="desk-ico-box ico-glass">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>
+      <button class="desk-icon" data-tool="GitHub" type="button">
+        <span class="desk-ico-box ico-obsidian has-pad-img">
+          <img class="desk-ico-img-pad" src="assets/icons/github.svg?v=1" alt="GitHub" draggable="false" style="filter:invert(1);" />
         </span>
-        <span class="desk-ico-label">Blender</span>
+        <span class="desk-ico-label">GitHub</span>
+      </button>
+
+      <button class="desk-icon" data-tool="Gemini" type="button">
+        <span class="desk-ico-box ico-obsidian has-pad-img">
+          <img class="desk-ico-img-pad" src="assets/icons/gemini.webp?v=1" alt="Gemini" draggable="false" />
+        </span>
+        <span class="desk-ico-label">Gemini</span>
+      </button>
+
+      <button class="desk-icon" data-tool="Claude" type="button">
+        <span class="desk-ico-box ico-cream has-pad-img">
+          <img class="desk-ico-img-pad" src="assets/icons/claude.webp?v=1" alt="Claude" draggable="false" />
+        </span>
+        <span class="desk-ico-label">Claude</span>
+      </button>
+
+      <button class="desk-icon" data-tool="Muse" type="button">
+        <span class="desk-ico-box ico-silver has-pad-img">
+          <img class="desk-ico-img-pad" src="assets/icons/muse.webp?v=1" alt="Muse" draggable="false" />
+        </span>
+        <span class="desk-ico-label">Muse</span>
       </button>
 
       <button class="desk-icon" data-open="trash" type="button">
@@ -201,8 +232,8 @@
     <div class="eq-bars"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
   </aside>
 
-  <script src="data/config.js?v=8"></script>
-  <script src="js/os.js?v=11"></script>
+  <script src="data/config.js?v=9"></script>
+  <script src="js/os.js?v=12"></script>
   <script type="module" src="js/avatar-orb.js?v=6"></script>
   <script src="js/room360.js?v=11"></script>
 </body>
