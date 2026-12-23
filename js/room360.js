@@ -286,7 +286,7 @@
           texture2D(uDepth, uv + vec2(0.0, texel.y)).r +
           texture2D(uDepth, uv - vec2(0.0, texel.y)).r
         );
-        cavityAO = clamp(1.0 - max(0.0, dAvg - depth) * 7.5, 0.52, 1.0);
+        cavityAO = clamp(1.0 - max(0.0, dAvg - depth) * 4.5, 0.68, 1.0);
       }
 
       float idleAmbient = mix(1.02, 0.48, uNightMix);
@@ -434,7 +434,7 @@
           try {
             const natW = img.naturalWidth || img.width || 1024;
             const natH = img.naturalHeight || img.height || 512;
-            const maxW = 2048;
+            const maxW = 4096;
             const scale = natW > maxW ? (maxW / natW) : 1;
             const dw = Math.max(512, Math.round(natW * scale));
             const dh = Math.max(128, Math.round(natH * scale));
