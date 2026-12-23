@@ -24,6 +24,7 @@
   const maxPitch = bandHalfLatDeg < 80 ? 0.72 : 1.28;
   const baseYaw = (DATA.initialCamera.yawTargetU - 0.5) * TWO_PI;
 
+  // Theme controller ("dark" = Night loft illuminated by orb, "light" = Day loft)
   let currentTheme = DATA.assets.defaultTheme || "dark";
   try {
     const saved = localStorage.getItem("koko_theme");
@@ -96,7 +97,7 @@
     else if (action === "content") OS.openFolder("content");
     else if (action === "propio") OS.openFolder("propio");
     else if (action === "player") OS.togglePlayer(true);
-    else if (action === "about") OS.openAbout && OS.openAbout();
+    else if (action === "about") OS.openAbout();
     else if (action === "contact") OS.openContact();
     else if (action === "runner") OS.openRunner();
     else if (action === "theme") window.KokoTheme.toggle();
@@ -131,6 +132,7 @@
     }
   }
 
+  // Direct mouse drag on 360° viewport
   roomView.addEventListener("pointerdown", e => {
     if (OS.getCurrentView() !== "room") return;
     if (e.target.closest(".hotspot") || e.target.closest(".avatar-customizer") || e.target.closest(".koko-avatar") || e.target.closest("#room-fab-wrap")) return;
@@ -430,14 +432,22 @@
         gl.uniform1i(gl.getUniformLocation(prog, name), unit);
         if (name === "uDepth") {
           try {
+            const natW = img.naturalWidth || img.width || 1024;
+            const natH = img.naturalHeight || img.height || 512;
+            const maxW = 2048;
+            const scale = natW > maxW ? (maxW / natW) : 1;
+            const dw = Math.max(512, Math.round(natW * scale));
+            const dh = Math.max(128, Math.round(natH * scale));
             const dc = document.createElement("canvas");
-            dc.width = 512; dc.height = 128;
+            dc.width = dw; dc.height = dh;
             const dctx = dc.getContext("2d");
-            dctx.drawImage(img, 0, 0, 512, 128);
-            const px = dctx.getImageData(0, 0, 512, 128).data;
-            window.__KOKO_DEPTH_CACHE__ = { px, w: 512, h: 128 };
+            dctx.imageSmoothingEnabled = true;
+            dctx.imageSmoothingQuality = "high";
+            dctx.drawImage(img, 0, 0, dw, dh);
+            const px = dctx.getImageData(0, 0, dw, dh).data;
+            window.__KOKO_DEPTH_CACHE__ = { px, w: dw, h: dh };
             if (window.KokoAvatarOrb && window.KokoAvatarOrb.setDepthMap) {
-              window.KokoAvatarOrb.setDepthMap(px, 512, 128);
+              window.KokoAvatarOrb.setDepthMap(px, dw, dh);
             }
           } catch (_) {}
         }
@@ -611,6 +621,7 @@
     requestAnimationFrame(renderRoom);
   }
 
+  // Mobile Gyroscope (default ON on phones) + Stereoscopic VR
   function syncGyroUI() {
     if (gyroBtn) gyroBtn.classList.toggle("is-active", gyroEnabled);
     if (gyroState) gyroState.textContent = gyroEnabled ? "ON" : "OFF";
@@ -635,7 +646,7 @@
     if (gyroEnabled || typeof DeviceOrientationEvent === "undefined") return false;
     try {
       if (typeof DeviceOrientationEvent.requestPermission === "function") {
-        if (silent) return false;
+        if (silent) return false; // iOS requires user gesture
         const res = await DeviceOrientationEvent.requestPermission();
         if (res !== "granted") {
           if (gyroState) gyroState.textContent = "DENEGADO";
@@ -680,9 +691,11 @@
   if (gyroBtn) gyroBtn.addEventListener("click", toggleGyro);
   if (vrBtn) vrBtn.addEventListener("click", toggleVR);
 
+  // Auto-enable gyroscope by default on mobile devices
   const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.matchMedia("(pointer: coarse)").matches;
   if (isMobile && typeof DeviceOrientationEvent !== "undefined") {
     if (typeof DeviceOrientationEvent.requestPermission === "function") {
+      // iOS 13+: arm one-shot gesture listener so first tap activates gyro
       const armIOS = () => {
         enableGyro(false);
         roomView.removeEventListener("pointerdown", armIOS);
