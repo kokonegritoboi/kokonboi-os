@@ -448,11 +448,20 @@
     const SPR = { fw: 48, fh: 76, nf: 8 };
     const runFw = 56;
     const hurtFw = 54;
-    const imgs = { idle: new Image(), run: new Image(), jump: new Image(), hurt: new Image() };
+    const imgs = {
+      idle: new Image(),
+      run: new Image(),
+      jump: new Image(),
+      hurt: new Image(),
+      e1: new Image(),
+      e2: new Image(),
+    };
     imgs.idle.src = "assets/runner/koko-idle.png?v=2";
     imgs.run.src  = "assets/runner/koko-run.png?v=3";
     imgs.jump.src = "assets/runner/koko-jump.png?v=2";
     imgs.hurt.src = "assets/runner/koko-hurt.png?v=3";
+    imgs.e1.src   = "assets/runner/enemy1-walk.png?v=1";
+    imgs.e2.src   = "assets/runner/enemy2-walk.png?v=1";
 
     let W = 0, H = 0, dpr = 1, GROUND_Y = 0, dw = 96, dh = 152, runDw = 112, hurtDw = 108;
     const p = { x: 96, y: 0, vy: 0, w: 40, h: 74, g: 0 };
@@ -485,7 +494,7 @@
     // Sweet spot: smooth 60 fps game/scroll/physics + classic pixel-art sprite cadence (8 fps idle / 12 fps run)
     const FRAME_MS = 1000 / 60;
     const SIM_MS = 1000 / 60;
-    let obs = [], sc = 0, alive = false, gameOver = false, f = 0, animT = 0, hitT = 0, hurtAnim = 0, jumpBuf = 0, coyote = 0, raf = null, lastTs = 0, renderAcc = 0, simAcc = 0;
+    let obs = [], sc = 0, alive = false, gameOver = false, f = 0, animT = 0, enemyAnimT = 0, hitT = 0, hurtAnim = 0, jumpBuf = 0, coyote = 0, raf = null, lastTs = 0, renderAcc = 0, simAcc = 0;
 
     function drawGround() {
       ctx.fillStyle = "rgba(198, 255, 0, 0.08)";
@@ -577,7 +586,7 @@
 
     function startGame() {
       if (raf) cancelAnimationFrame(raf);
-      p.y = p.g; p.vy = 0; obs = []; sc = 0; alive = true; gameOver = false; f = 0; animT = 0; hitT = 0; hurtAnim = 0; jumpBuf = 0; coyote = 0; lastTs = 0; renderAcc = FRAME_MS; simAcc = 0;
+      p.y = p.g; p.vy = 0; obs = []; sc = 0; alive = true; gameOver = false; f = 0; animT = 0; enemyAnimT = 0; hitT = 0; hurtAnim = 0; jumpBuf = 0; coyote = 0; lastTs = 0; renderAcc = FRAME_MS; simAcc = 0;
       startBtn.textContent = "REINICIAR";
       raf = requestAnimationFrame(loop);
     }
@@ -624,11 +633,13 @@
           animT += Math.min(16, 12 + sc / 350) / 60;
         }
 
-        const spawnGap = Math.max(46, 82 - Math.floor(sc / 220));
+        enemyAnimT += Math.min(14, 10 + sc / 450) / 60;
+        const spawnGap = Math.max(52, 88 - Math.floor(sc / 240));
         if (f % spawnGap === 0) {
-          const ow = Math.round(20 + Math.random() * 22);
-          const oh = Math.round(Math.max(32, dh * (0.30 + Math.random() * 0.24)));
-          obs.push({ x: W + 20, w: ow, h: oh });
+          const kind = Math.random() < 0.5 ? 0 : 1;
+          const ow = Math.round(runDw * (kind === 0 ? 0.56 : 0.44));
+          const oh = Math.round(dh * (kind === 0 ? 0.42 : 0.56));
+          obs.push({ x: W + 20, w: ow, h: oh, kind });
         }
         for (let i = obs.length - 1; i >= 0; i--) {
           const o = obs[i];
@@ -652,10 +663,20 @@
     function renderFrame() {
       ctx.clearRect(0, 0, W, H);
       drawGround();
-      ctx.fillStyle = "#00e5d1";
+      ctx.imageSmoothingEnabled = false;
+      const eFrame = Math.floor(enemyAnimT) % SPR.nf;
+      const ePxStep = dh / SPR.fh;
       for (let i = 0; i < obs.length; i++) {
         const o = obs[i];
-        ctx.fillRect(o.x, GROUND_Y - o.h, o.w, o.h);
+        const eImg = o.kind === 1 ? imgs.e2 : imgs.e1;
+        if (eImg.complete && eImg.naturalWidth > 0) {
+          const ex = Math.round((o.x + o.w / 2 - runDw / 2) * dpr) / dpr;
+          const ey = Math.round((GROUND_Y - dh) * dpr) / dpr + ePxStep;
+          ctx.drawImage(eImg, eFrame * runFw, 0, runFw, SPR.fh, ex, ey, runDw, dh);
+        } else {
+          ctx.fillStyle = "#00e5d1";
+          ctx.fillRect(o.x, GROUND_Y - o.h, o.w, o.h);
+        }
       }
       if (!alive) {
         if (gameOver) {
