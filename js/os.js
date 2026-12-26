@@ -482,7 +482,10 @@
     }
     resize();
 
-    let obs = [], sc = 0, alive = false, gameOver = false, f = 0, animT = 0, hitT = 0, hurtAnim = 0, raf = null;
+    const FPS_LOCK = 24;
+    const FRAME_MS = 1000 / FPS_LOCK;
+    const SIM_MS = 1000 / 60;
+    let obs = [], sc = 0, alive = false, gameOver = false, f = 0, animT = 0, hitT = 0, hurtAnim = 0, raf = null, lastTs = 0, renderAcc = 0, simAcc = 0;
 
     function drawGround() {
       ctx.fillStyle = "rgba(198, 255, 0, 0.08)";
@@ -563,9 +566,9 @@
 
     function startGame() {
       if (raf) cancelAnimationFrame(raf);
-      p.y = p.g; p.vy = 0; obs = []; sc = 0; alive = true; gameOver = false; f = 0; animT = 0; hitT = 0; hurtAnim = 0;
+      p.y = p.g; p.vy = 0; obs = []; sc = 0; alive = true; gameOver = false; f = 0; animT = 0; hitT = 0; hurtAnim = 0; lastTs = 0; renderAcc = FRAME_MS; simAcc = 0;
       startBtn.textContent = "REINICIAR";
-      loop();
+      raf = requestAnimationFrame(loop);
     }
 
     function closeGame() {
@@ -577,20 +580,63 @@
     }
     runnerCloseFn = closeGame;
 
-    function loop() {
-      if (!document.getElementById("runner-canvas")) return;
+    function stepGame(steps) {
+      for (let s = 0; s < steps; s++) {
+        if (!alive) {
+          if (gameOver) {
+            hurtAnim++;
+            if (hitT > 0) hitT = Math.max(0, hitT - 0.045);
+          } else {
+            animT += 0.22;
+          }
+          continue;
+        }
+        f++; sc++;
+        const gravity = Math.max(0.68, Math.min(0.92, H * 0.00112));
+        p.vy += gravity;
+        p.y += p.vy;
+        if (p.y > p.g) { p.y = p.g; p.vy = 0; }
+
+        const speed = Math.max(6.2, W * 0.0062) + sc / 780;
+        if (p.y >= p.g - 1) {
+          animT += 0.36 + sc / 4500;
+        }
+
+        const spawnGap = Math.max(46, 82 - Math.floor(sc / 220));
+        if (f % spawnGap === 0) {
+          const ow = Math.round(20 + Math.random() * 22);
+          const oh = Math.round(Math.max(32, dh * (0.30 + Math.random() * 0.24)));
+          obs.push({ x: W + 20, w: ow, h: oh });
+        }
+        for (let i = obs.length - 1; i >= 0; i--) {
+          const o = obs[i];
+          o.x -= speed;
+          if (p.x < o.x + o.w && p.x + p.w > o.x && p.y + p.h > GROUND_Y - o.h) {
+            alive = false;
+            gameOver = true;
+            hitT = 1.0;
+            const b = Math.max(sc, Number(localStorage.getItem("koko_runner_best") || 0));
+            localStorage.setItem("koko_runner_best", b);
+            bestEl.textContent = "BEST: " + b;
+            startBtn.textContent = "REINTENTAR";
+            break;
+          }
+          if (o.x + o.w < -40) obs.splice(i, 1);
+        }
+      }
+      if (alive) scoreEl.textContent = "SCORE: " + sc;
+    }
+
+    function renderFrame() {
       ctx.clearRect(0, 0, W, H);
       drawGround();
-
+      ctx.fillStyle = "#00e5d1";
+      for (let i = 0; i < obs.length; i++) {
+        const o = obs[i];
+        ctx.fillRect(o.x, GROUND_Y - o.h, o.w, o.h);
+      }
       if (!alive) {
         if (gameOver) {
-          hurtAnim++;
-          if (hitT > 0) hitT = Math.max(0, hitT - 0.045);
-          ctx.fillStyle = "#00e5d1";
-          for (let i = 0; i < obs.length; i++) {
-            const o = obs[i];
-            ctx.fillRect(o.x, GROUND_Y - o.h, o.w, o.h);
-          }
           drawPlayer("hurt");
           if (hitT > 0.15) {
             ctx.fillStyle = `rgba(255, 70, 50, ${(hitT * 0.22).toFixed(3)})`;
@@ -598,54 +644,33 @@
           }
           drawOverlayText("GAME OVER", `SCORE: ${sc} · PULSA REINTENTAR O ESPACIO`);
         } else {
-          animT += 0.22;
           drawPlayer("idle");
           drawOverlayText("RUNNER.app", "PULSA JUGAR O ESPACIO");
         }
+        return;
+      }
+      drawPlayer(p.y < p.g - 1 ? "jump" : "run");
+    }
+
+    function loop(now) {
+      if (!document.getElementById("runner-canvas")) return;
+      const dt = Math.min(100, lastTs ? (now - lastTs) : FRAME_MS);
+      lastTs = now;
+      renderAcc += dt;
+      simAcc += dt;
+
+      if (renderAcc < FRAME_MS) {
         raf = requestAnimationFrame(loop);
         return;
       }
+      renderAcc %= FRAME_MS;
 
-      f++; sc++;
-      scoreEl.textContent = "SCORE: " + sc;
-      const gravity = Math.max(0.68, Math.min(0.92, H * 0.00112));
-      p.vy += gravity;
-      p.y += p.vy;
-      if (p.y > p.g) { p.y = p.g; p.vy = 0; }
-
-      const speed = Math.max(6.2, W * 0.0062) + sc / 780;
-      if (p.y < p.g - 1) {
-        drawPlayer("jump");
-      } else {
-        // Faster, more fluid 8-frame run animation synced with speed
-        animT += 0.36 + sc / 4500;
-        drawPlayer("run");
+      const simSteps = Math.min(6, Math.floor(simAcc / SIM_MS));
+      if (simSteps > 0) {
+        simAcc -= simSteps * SIM_MS;
+        stepGame(simSteps);
       }
-
-      const spawnGap = Math.max(46, 82 - Math.floor(sc / 220));
-      if (f % spawnGap === 0) {
-        const ow = Math.round(20 + Math.random() * 22);
-        const oh = Math.round(Math.max(32, dh * (0.30 + Math.random() * 0.24)));
-        obs.push({ x: W + 20, w: ow, h: oh });
-      }
-      ctx.fillStyle = "#00e5d1";
-      for (let i = obs.length - 1; i >= 0; i--) {
-        const o = obs[i];
-        o.x -= speed;
-        ctx.fillRect(o.x, GROUND_Y - o.h, o.w, o.h);
-        if (p.x < o.x + o.w && p.x + p.w > o.x && p.y + p.h > GROUND_Y - o.h) {
-          alive = false;
-          gameOver = true;
-          hitT = 1.0;
-          const b = Math.max(sc, Number(localStorage.getItem("koko_runner_best") || 0));
-          localStorage.setItem("koko_runner_best", b);
-          bestEl.textContent = "BEST: " + b;
-          startBtn.textContent = "REINTENTAR";
-          raf = requestAnimationFrame(loop);
-          return;
-        }
-        if (o.x + o.w < -40) obs.splice(i, 1);
-      }
+      renderFrame();
       raf = requestAnimationFrame(loop);
     }
 
@@ -673,7 +698,8 @@
       });
     }
 
-    loop();
+    renderAcc = FRAME_MS;
+    raf = requestAnimationFrame(loop);
   }
 
   // ===== Audio Engine (synced between 360° Mini Player & Audio Section) =====
