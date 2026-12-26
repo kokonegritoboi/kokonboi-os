@@ -430,10 +430,28 @@
         <span>Salir al cuarto</span>
       </button>
       <div class="runner-hud">
+        <span id="runner-lvl">NVL 1</span>
         <span id="runner-score">SCORE: 0</span>
         <span id="runner-best" class="runner-best">BEST: ${localStorage.getItem("koko_runner_best") || 0}</span>
-        <button id="runner-start" class="tool-btn btn-accent" type="button">JUGAR</button>
+        <button id="runner-menu-btn" class="tool-btn" type="button">MENÚ</button>
       </div>
+
+      <div class="runner-menu-overlay" id="runner-menu-overlay">
+        <div class="runner-menu-card">
+          <div class="runner-menu-eyebrow">KOKO OS · PLATAFORMAS 8-BIT</div>
+          <h2 class="runner-menu-title" id="runner-menu-title">RUNNER.app</h2>
+          <p class="runner-menu-sub" id="runner-menu-sub">Elige un nivel para empezar</p>
+          <div class="runner-level-grid" id="runner-level-grid">
+            <button class="runner-lvl-btn is-selected" data-lvl="0" type="button"><strong>01</strong><span>Patio</span></button>
+            <button class="runner-lvl-btn" data-lvl="1" type="button"><strong>02</strong><span>Terraza</span></button>
+            <button class="runner-lvl-btn" data-lvl="2" type="button"><strong>03</strong><span>Azotea</span></button>
+          </div>
+          <div class="runner-menu-actions">
+            <button id="runner-play-btn" class="tool-btn btn-accent" type="button">JUGAR</button>
+          </div>
+        </div>
+      </div>
+
       <div class="runner-touch-controls" id="runner-touch-controls" aria-hidden="true">
         <div class="runner-touch-group">
           <button class="runner-pad-btn" data-key="left" type="button" aria-label="Izquierda">◀</button>
@@ -444,31 +462,30 @@
           <button class="runner-pad-btn runner-pad-jump" data-key="jump" type="button" aria-label="Saltar">▲</button>
         </div>
       </div>
-      <div class="runner-bottom-hint">WASD / Flechas · Espacio saltar · Esc salir</div>
+      <div class="runner-bottom-hint">WASD / Flechas · Espacio saltar · S+Espacio bajar · Esc salir</div>
     `;
     document.body.appendChild(overlay);
 
     const c = document.getElementById("runner-canvas");
     const ctx = c.getContext("2d");
+    const lvlEl = document.getElementById("runner-lvl");
     const scoreEl = document.getElementById("runner-score");
     const bestEl = document.getElementById("runner-best");
-    const startBtn = document.getElementById("runner-start");
+    const menuBtn = document.getElementById("runner-menu-btn");
+    const menuOverlay = document.getElementById("runner-menu-overlay");
+    const menuTitle = document.getElementById("runner-menu-title");
+    const menuSub = document.getElementById("runner-menu-sub");
+    const playBtn = document.getElementById("runner-play-btn");
     const exitBtn = document.getElementById("runner-exit-btn");
 
     const SPR = { fw: 48, fh: 76, nf: 8 };
     const runFw = 56;
     const hurtFw = 54;
     const imgs = {
-      idle: new Image(),
-      run: new Image(),
-      jump: new Image(),
-      hurt: new Image(),
-      crouch: new Image(),
-      e1: new Image(),
-      e2: new Image(),
-      bg1: new Image(),
-      bg2: new Image(),
-      bg3: new Image(),
+      idle: new Image(), run: new Image(), jump: new Image(), hurt: new Image(), crouch: new Image(),
+      e1: new Image(), e2: new Image(),
+      bg1: new Image(), bg2: new Image(), bg3: new Image(),
+      ground: new Image(), p1: new Image(), p2: new Image(), p3: new Image(),
     };
     imgs.idle.src   = "assets/runner/koko-idle.png?v=2";
     imgs.run.src    = "assets/runner/koko-run.png?v=3";
@@ -480,22 +497,34 @@
     imgs.bg1.src    = "assets/runner/bg-1.webp?v=2";
     imgs.bg2.src    = "assets/runner/bg-2.webp?v=2";
     imgs.bg3.src    = "assets/runner/bg-3.webp?v=2";
+    imgs.ground.src = "assets/runner/ground-tile.png?v=1";
+    imgs.p1.src     = "assets/runner/plat-1.png?v=1";
+    imgs.p2.src     = "assets/runner/plat-2.png?v=1";
+    imgs.p3.src     = "assets/runner/plat-3.png?v=1";
     const bgList = [imgs.bg1, imgs.bg2, imgs.bg3];
+    const platTiles = [imgs.p1, imgs.p2, imgs.p3];
+
+    const LEVELS = [
+      { name: "Patio",   length: 2200, bgOffset: 0, enemySpeed: 1.5, density: 1.0 },
+      { name: "Terraza", length: 2800, bgOffset: 1, enemySpeed: 1.95, density: 1.25 },
+      { name: "Azotea",  length: 3400, bgOffset: 2, enemySpeed: 2.35, density: 1.5 },
+    ];
+    let curLevel = 0;
 
     let W = 0, H = 0, dpr = 1, GROUND_Y = 0, dw = 96, dh = 152, runDw = 112, hurtDw = 108;
     const p = {
       x: 120, y: 0, vx: 0, vy: 0,
-      w: 40, h: 74, standH: 74, crouchH: 50,
-      onGround: true, facing: 1, crouching: false, crouchT: 0,
+      w: 32, h: 64, standH: 64, crouchH: 44,
+      onGround: true, facing: 1, crouching: false, crouchT: 0, dropT: 0,
     };
 
-    const keys = { left: false, right: false, down: false };
+    const keys = { left: false, right: false, down: false, jumpHeld: false };
     let platforms = [], enemies = [], pops = [];
-    let camX = 0, maxWorldX = 0, genX = 0, bonusScore = 0, sc = 0;
-    let alive = false, gameOver = false, animT = 0, enemyAnimT = 0, hitT = 0, hurtAnim = 0;
+    let camX = 0, maxWorldX = 0, bonusScore = 0, sc = 0, goalX = 2200;
+    let mode = "menu"; // "menu" | "play" | "gameover" | "win"
+    let animT = 0, enemyAnimT = 0, hitT = 0, hurtAnim = 0;
     let jumpBuf = 0, coyote = 0, raf = null, lastTs = 0, renderAcc = 0, simAcc = 0;
 
-    // Sweet spot: smooth 60 fps motion/scroll/physics + classic pixel-art sprite cadence
     const FRAME_MS = 1000 / 60;
     const SIM_MS = 1000 / 60;
 
@@ -506,17 +535,17 @@
       c.width = Math.round(W * dpr);
       c.height = Math.round(H * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      GROUND_Y = Math.round(H * 0.80);
-      // Lock sprite scale to an exact integer multiple of physical screen pixels
-      const targetPhysH = Math.max(88, Math.min(138, H * 0.21)) * dpr;
+      GROUND_Y = Math.round(H * 0.78);
+      const targetPhysH = Math.max(88, Math.min(134, H * 0.205)) * dpr;
       const physScale = Math.max(1, Math.round(targetPhysH / SPR.fh));
       dh = (SPR.fh * physScale) / dpr;
       dw = (SPR.fw * physScale) / dpr;
       runDw = (runFw * physScale) / dpr;
       hurtDw = (hurtFw * physScale) / dpr;
-      p.w = Math.round(dw * 0.54);
-      p.standH = Math.round(dh * 0.72);
-      p.crouchH = Math.round(dh * 0.50);
+      // Tighter, fairer player hitbox aligned to opaque body
+      p.w = Math.round(dw * 0.44);
+      p.standH = Math.round(dh * 0.66);
+      p.crouchH = Math.round(dh * 0.46);
       const prevBottom = p.y + p.h;
       p.h = p.crouching ? p.crouchH : p.standH;
       if (p.onGround || prevBottom === 0) p.y = GROUND_Y - p.h;
@@ -524,68 +553,73 @@
     }
     resize();
 
-    function spawnChunk(startX) {
-      // Starter Mario-style elevated platforms (clean brutalist neon blocks)
-      const pw = Math.round(Math.max(110, Math.min(200, W * 0.19)));
-      const gap = Math.round(140 + Math.random() * 140);
-      const px = startX + gap;
-      const lowTier = GROUND_Y - Math.round(dh * (0.95 + Math.random() * 0.28));
-      platforms.push({ x: px, y: lowTier, w: pw, h: 18 });
-
-      if (Math.random() < 0.55) {
-        const pw2 = Math.round(90 + Math.random() * 90);
-        const px2 = px + pw + Math.round(70 + Math.random() * 80);
-        const highTier = lowTier - Math.round(dh * (0.62 + Math.random() * 0.22));
-        if (highTier > 90) {
-          platforms.push({ x: px2, y: highTier, w: pw2, h: 18 });
-        }
-      }
-
-      // Ground enemy patrolling left/right
-      const kind = Math.random() < 0.5 ? 0 : 1;
-      const ew = Math.round(runDw * (kind === 0 ? 0.56 : 0.44));
-      const eh = Math.round(dh * (kind === 0 ? 0.42 : 0.56));
-      const ex = startX + Math.round(220 + Math.random() * 220);
-      const speed = (kind === 0 ? 1.55 : 1.95) + Math.min(1.6, sc / 3000);
-      enemies.push({
-        x: ex, y: GROUND_Y - eh, w: ew, h: eh, kind,
-        vx: -speed, minX: Math.max(260, ex - 220), maxX: ex + 220, alive: true,
-      });
-
-      // Occasional enemy walking on the elevated platform
-      if (Math.random() < 0.45) {
-        const pk = Math.random() < 0.5 ? 0 : 1;
-        const pew = Math.round(runDw * (pk === 0 ? 0.56 : 0.44));
-        const peh = Math.round(dh * (pk === 0 ? 0.42 : 0.56));
-        enemies.push({
-          x: px + pw / 2 - pew / 2, y: lowTier - peh, w: pew, h: peh, kind: pk,
-          vx: -(1.25 + Math.random() * 0.5), minX: px + 4, maxX: px + pw - pew - 4, alive: true,
-        });
-      }
-
-      return px + pw + Math.round(170 + Math.random() * 140);
-    }
-
-    function ensureWorld() {
-      const target = camX + W + 900;
-      while (genX < target) {
-        genX = spawnChunk(genX);
-      }
-      // Trim far-behind items to keep memory tiny
-      const cullX = camX - W;
-      if (platforms.length > 28) platforms = platforms.filter(pl => pl.x + pl.w > cullX);
-      if (enemies.length > 28) enemies = enemies.filter(en => en.alive && en.x + en.w > cullX);
-    }
-
-    function resetWorld() {
+    function buildLevel(idx) {
+      curLevel = idx;
+      const lv = LEVELS[idx];
+      lvlEl.textContent = `NVL ${idx + 1}`;
+      goalX = lv.length;
       platforms = [];
       enemies = [];
       pops = [];
+
+      // Deterministic pseudo-random per level so each of the 3 levels feels handcrafted & repeatable
+      let seed = (idx + 1) * 9301 + 49297;
+      const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+
+      let x = 380;
+      let tileIdx = 0;
+      while (x < goalX - 240) {
+        const pw = Math.round(135 + rnd() * 75);
+        const lowY = GROUND_Y - Math.round(dh * (0.86 + rnd() * 0.22));
+        platforms.push({ x, y: lowY, w: pw, h: 28, tile: tileIdx % 3 });
+        tileIdx++;
+
+        // Secondary high platform on levels 2-3 or occasionally on level 1
+        if (rnd() < (0.38 + idx * 0.16)) {
+          const pw2 = Math.round(115 + rnd() * 55);
+          const x2 = x + pw + Math.round(60 + rnd() * 70);
+          const highY = lowY - Math.round(dh * (0.62 + rnd() * 0.18));
+          if (highY > 105 && x2 + pw2 < goalX - 180) {
+            platforms.push({ x: x2, y: highY, w: pw2, h: 28, tile: tileIdx % 3 });
+            tileIdx++;
+          }
+        }
+
+        // Ground patrolling enemy
+        if (rnd() < 0.78) {
+          const kind = rnd() < 0.5 ? 0 : 1;
+          const ew = Math.round(runDw * (kind === 0 ? 0.44 : 0.34));
+          const eh = Math.round(dh * (kind === 0 ? 0.36 : 0.48));
+          const ex = x + Math.round(rnd() * 90);
+          enemies.push({
+            x: ex, y: GROUND_Y - eh, w: ew, h: eh, kind,
+            vx: -lv.enemySpeed * (0.9 + rnd() * 0.25),
+            minX: Math.max(240, ex - 190), maxX: Math.min(goalX - 120, ex + 190),
+            alive: true,
+          });
+        }
+
+        // Elevated enemy on platforms
+        if (rnd() < (0.28 + idx * 0.14)) {
+          const kind = rnd() < 0.5 ? 0 : 1;
+          const ew = Math.round(runDw * (kind === 0 ? 0.44 : 0.34));
+          const eh = Math.round(dh * (kind === 0 ? 0.36 : 0.48));
+          enemies.push({
+            x: x + pw / 2 - ew / 2, y: lowY - eh, w: ew, h: eh, kind,
+            vx: -lv.enemySpeed * 0.75,
+            minX: x + 6, maxX: x + pw - ew - 6,
+            alive: true,
+          });
+        }
+
+        x += pw + Math.round(Math.max(150, 260 - idx * 35) + rnd() * 140);
+      }
+
       camX = 0;
       maxWorldX = 0;
       bonusScore = 0;
       sc = 0;
-      p.x = Math.round(Math.max(80, W * 0.16));
+      p.x = Math.round(Math.max(76, W * 0.14));
       p.h = p.standH;
       p.y = GROUND_Y - p.h;
       p.vx = 0;
@@ -593,65 +627,112 @@
       p.facing = 1;
       p.crouching = false;
       p.crouchT = 0;
+      p.dropT = 0;
       p.onGround = true;
-      genX = Math.max(420, W * 0.58);
-      ensureWorld();
       scoreEl.textContent = "SCORE: 0";
     }
 
+    function showMenu(state, title, sub, btnLabel) {
+      mode = state;
+      menuTitle.textContent = title;
+      menuSub.textContent = sub;
+      playBtn.textContent = btnLabel;
+      menuOverlay.classList.remove("hidden");
+      overlay.querySelectorAll(".runner-lvl-btn").forEach(b => {
+        b.classList.toggle("is-selected", Number(b.dataset.lvl) === curLevel);
+      });
+    }
+
+    function startLevel(idx) {
+      if (raf) cancelAnimationFrame(raf);
+      buildLevel(idx);
+      mode = "play";
+      menuOverlay.classList.add("hidden");
+      animT = 0; enemyAnimT = 0; hitT = 0; hurtAnim = 0;
+      jumpBuf = 0; coyote = 0; lastTs = 0; renderAcc = FRAME_MS; simAcc = 0;
+      raf = requestAnimationFrame(loop);
+    }
+
     function drawBackground() {
-      // Continuous seamless panorama: bg1 -> bg2 -> bg3 -> bg1...
-      // Re-enable high-quality smoothing (sprites turn it off right after).
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
+      // Sky base above the ground line
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+      skyGrad.addColorStop(0, "#0b1110");
+      skyGrad.addColorStop(1, "#141d19");
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, W, GROUND_Y);
+
       const ready = bgList.every(b => b && b.complete && b.naturalWidth > 0);
       if (ready) {
+        // Pull panorama slightly further back & anchor its bottom edge right at GROUND_Y
+        const drawH = Math.round(GROUND_Y * 0.94);
+        const bgTop = GROUND_Y - drawH;
         const aspect = bgList[0].naturalWidth / bgList[0].naturalHeight;
-        const drawH = Math.max(H, 1);
         const tileW = Math.round(drawH * aspect);
         const stripW = tileW * bgList.length;
-        const scroll = ((camX * 0.28) % stripW + stripW) % stripW;
+        const startOff = LEVELS[curLevel].bgOffset * tileW;
+        const scroll = ((startOff + camX * 0.22) % stripW + stripW) % stripW;
         const firstIdx = Math.floor(scroll / tileW);
         let drawX = -(scroll - firstIdx * tileW);
         let idx = firstIdx % bgList.length;
         while (drawX < W + 2) {
-          ctx.drawImage(bgList[idx], Math.floor(drawX), 0, tileW + 1, drawH);
+          ctx.drawImage(bgList[idx], Math.floor(drawX), bgTop, tileW + 1, drawH);
           drawX += tileW;
           idx = (idx + 1) % bgList.length;
         }
-        // Subtle dark scrim so 8-bit characters & platforms pop clearly
-        ctx.fillStyle = "rgba(8, 12, 10, 0.28)";
-        ctx.fillRect(0, 0, W, H);
-      } else {
-        ctx.fillStyle = "#0b100e";
-        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = "rgba(8, 12, 10, 0.24)";
+        ctx.fillRect(0, bgTop, W, drawH);
       }
     }
 
     function drawGroundAndPlatforms() {
-      // Floor
-      ctx.fillStyle = "rgba(10, 14, 12, 0.88)";
+      ctx.imageSmoothingEnabled = false;
+      // Floor base fill
+      ctx.fillStyle = "#0b0f0d";
       ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
-      ctx.fillStyle = "#c6ff00";
-      ctx.fillRect(0, GROUND_Y, W, 4);
-      const tickOff = ((Math.floor(camX) % 48) + 48) % 48;
-      ctx.fillStyle = "rgba(198, 255, 0, 0.24)";
-      for (let x = -tickOff; x < W; x += 48) {
-        ctx.fillRect(x, GROUND_Y + 14, 16, 2);
+      // Tiled prototype ground texture starting at GROUND_Y
+      if (imgs.ground.complete && imgs.ground.naturalWidth > 0) {
+        const gScale = Math.max(2, Math.round((H - GROUND_Y) / 96) + 1);
+        const gw = imgs.ground.naturalWidth * gScale;
+        const gh = imgs.ground.naturalHeight * gScale;
+        const off = ((Math.floor(camX) % gw) + gw) % gw;
+        for (let tx = -off; tx < W + gw; tx += gw) {
+          ctx.drawImage(imgs.ground, Math.floor(tx), GROUND_Y, gw, Math.min(gh, H - GROUND_Y + 4));
+        }
+      } else {
+        ctx.fillStyle = "#c6ff00";
+        ctx.fillRect(0, GROUND_Y, W, 4);
       }
 
-      // Platforms
+      // Platforms using extracted prototype tiles
       for (let i = 0; i < platforms.length; i++) {
         const pl = platforms[i];
         const sx = Math.round(pl.x - camX);
         if (sx + pl.w < -40 || sx > W + 40) continue;
-        ctx.fillStyle = "rgba(14, 19, 17, 0.94)";
-        ctx.fillRect(sx, pl.y, pl.w, pl.h);
+        const tImg = platTiles[pl.tile];
+        if (tImg && tImg.complete && tImg.naturalWidth > 0) {
+          ctx.drawImage(tImg, sx, pl.y - 2, pl.w, Math.round(pl.w * tImg.naturalHeight / tImg.naturalWidth));
+        } else {
+          ctx.fillStyle = "rgba(14, 19, 17, 0.94)";
+          ctx.fillRect(sx, pl.y, pl.w, pl.h);
+          ctx.fillStyle = "#c6ff00";
+          ctx.fillRect(sx, pl.y, pl.w, 4);
+        }
+      }
+
+      // Goal flag / portal at end of level
+      const gx = Math.round(goalX - camX);
+      if (gx > -60 && gx < W + 60) {
+        ctx.fillStyle = "#f4f7f5";
+        ctx.fillRect(gx, GROUND_Y - Math.round(dh * 1.45), 6, Math.round(dh * 1.45));
         ctx.fillStyle = "#c6ff00";
-        ctx.fillRect(sx, pl.y, pl.w, 4);
-        ctx.strokeStyle = "rgba(198, 255, 0, 0.25)";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(sx + 0.5, pl.y + 0.5, pl.w - 1, pl.h - 1);
+        ctx.beginPath();
+        ctx.moveTo(gx + 6, GROUND_Y - Math.round(dh * 1.45));
+        ctx.lineTo(gx + 54, GROUND_Y - Math.round(dh * 1.26));
+        ctx.lineTo(gx + 6, GROUND_Y - Math.round(dh * 1.07));
+        ctx.closePath();
+        ctx.fill();
       }
     }
 
@@ -680,7 +761,6 @@
         if (eImg.complete && eImg.naturalWidth > 0) {
           const ex = Math.round((sx + en.w / 2 - runDw / 2) * dpr) / dpr;
           const ey = Math.round((en.y + en.h - dh) * dpr) / dpr + pxStep;
-          // Enemies natively face left; flip horizontally only when patrolling right
           drawSpriteMirrored(eImg, eFrame * runFw, 0, runFw, SPR.fh, ex, ey, runDw, dh, en.vx > 0);
         } else {
           ctx.fillStyle = "#00e5d1";
@@ -704,20 +784,12 @@
       ctx.imageSmoothingEnabled = false;
       let img = imgs.idle, frame = 0, fw = SPR.fw, drawW = dw;
       if (state === "hurt") {
-        img = imgs.hurt;
-        fw = hurtFw;
-        drawW = hurtDw;
-        frame = 0;
+        img = imgs.hurt; fw = hurtFw; drawW = hurtDw; frame = 0;
       } else if (state === "crouch") {
-        img = imgs.crouch;
-        fw = runFw;
-        drawW = runDw;
-        // Animate smoothly into crouch hold frames (0→1→2→3/4)
+        img = imgs.crouch; fw = runFw; drawW = runDw;
         frame = p.crouchT < 3 ? Math.floor(p.crouchT) : (3 + (Math.floor(animT * 0.35) % 2));
       } else if (state === "run") {
-        img = imgs.run;
-        fw = runFw;
-        drawW = runDw;
+        img = imgs.run; fw = runFw; drawW = runDw;
         frame = Math.floor(animT) % SPR.nf;
       } else if (state === "jump") {
         img = imgs.jump;
@@ -746,29 +818,23 @@
         const dx = Math.round((screenX + p.w / 2 - drawW / 2) * dpr) / dpr + offX;
         const dy = Math.round((p.y + p.h - dh) * dpr) / dpr + pxStep + offY;
         drawSpriteMirrored(img, frame * fw, 0, fw, SPR.fh, dx, dy, drawW, dh, p.facing < 0);
-      } else {
-        ctx.fillStyle = "#9f5f34"; ctx.fillRect(Math.round(p.x - camX), Math.round(p.y + 12), p.w, p.h - 12);
-        ctx.fillStyle = "#0a0c0b"; ctx.fillRect(Math.round(p.x - camX), Math.round(p.y), p.w, 14);
       }
-    }
-
-    function drawOverlayText(title, sub) {
-      ctx.textAlign = "center";
-      ctx.fillStyle = "#c6ff00";
-      ctx.font = `700 ${Math.round(Math.max(22, Math.min(34, W * 0.032)))}px "IBM Plex Mono", monospace`;
-      ctx.fillText(title, W / 2, Math.round(H * 0.36));
-      if (sub) {
-        ctx.fillStyle = "rgba(238,243,240,0.82)";
-        ctx.font = `500 13px "IBM Plex Mono", monospace`;
-        ctx.fillText(sub, W / 2, Math.round(H * 0.36) + 30);
-      }
-      ctx.textAlign = "start";
     }
 
     const doJump = () => {
+      if (keys.down && p.onGround && p.y + p.h < GROUND_Y - 2) {
+        // Drop down through elevated platform
+        p.dropT = 14;
+        p.y += 4;
+        p.onGround = false;
+        p.vy = 2.0;
+        jumpBuf = 0;
+        coyote = 0;
+        return;
+      }
       p.crouching = false;
       p.h = p.standH;
-      p.vy = -(Math.max(13.8, Math.min(18.0, H * 0.0235)));
+      p.vy = -(Math.max(13.6, Math.min(17.8, H * 0.023)));
       p.y -= 2;
       p.onGround = false;
       jumpBuf = 0;
@@ -776,33 +842,15 @@
     };
 
     const jump = () => {
-      if (!alive) return;
+      if (mode !== "play") return;
       if (p.onGround || coyote > 0) {
         doJump();
         renderFrame();
       } else {
-        jumpBuf = 9; // ~150 ms buffer
+        jumpBuf = 9;
       }
     };
     runnerJumpFn = jump;
-
-    function startGame() {
-      if (raf) cancelAnimationFrame(raf);
-      resetWorld();
-      alive = true;
-      gameOver = false;
-      animT = 0;
-      enemyAnimT = 0;
-      hitT = 0;
-      hurtAnim = 0;
-      jumpBuf = 0;
-      coyote = 0;
-      lastTs = 0;
-      renderAcc = FRAME_MS;
-      simAcc = 0;
-      startBtn.textContent = "REINICIAR";
-      raf = requestAnimationFrame(loop);
-    }
 
     function closeGame() {
       if (raf) { cancelAnimationFrame(raf); raf = null; }
@@ -817,8 +865,8 @@
 
     function stepGame(steps) {
       for (let s = 0; s < steps; s++) {
-        if (!alive) {
-          if (gameOver) {
+        if (mode !== "play") {
+          if (mode === "gameover") {
             hurtAnim++;
             if (hitT > 0) hitT = Math.max(0, hitT - 0.045);
           } else {
@@ -828,16 +876,13 @@
           continue;
         }
 
-        // Jump buffer & coyote time
         if (jumpBuf > 0) jumpBuf--;
+        if (p.dropT > 0) p.dropT--;
         if (p.onGround) coyote = 5;
         else if (coyote > 0) coyote--;
+        if (jumpBuf > 0 && (p.onGround || coyote > 0)) doJump();
 
-        if (jumpBuf > 0 && (p.onGround || coyote > 0)) {
-          doJump();
-        }
-
-        // Crouch state (only when grounded)
+        // Crouch state
         const wantCrouch = keys.down && p.onGround;
         if (wantCrouch !== p.crouching) {
           const bottom = p.y + p.h;
@@ -848,30 +893,34 @@
         }
         if (p.crouching && p.crouchT < 4) p.crouchT += 0.35;
 
-        // Horizontal movement (WASD / Arrows)
+        // Tighter, more responsive Mario-style horizontal acceleration & turnaround
         const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
-        const maxVx = p.crouching ? 2.1 : Math.max(5.0, Math.min(7.2, W * 0.0058));
+        const maxVx = p.crouching ? 2.2 : Math.max(5.4, Math.min(7.6, W * 0.0062));
         if (moveDir !== 0) {
-          p.vx += (moveDir * maxVx - p.vx) * 0.32;
+          const reversing = Math.sign(p.vx) !== 0 && Math.sign(p.vx) !== moveDir;
+          const accel = p.onGround ? (reversing ? 0.58 : 0.38) : 0.24;
+          p.vx += (moveDir * maxVx - p.vx) * accel;
           p.facing = moveDir;
         } else {
-          p.vx *= 0.72;
-          if (Math.abs(p.vx) < 0.1) p.vx = 0;
+          p.vx *= p.onGround ? 0.68 : 0.88;
+          if (Math.abs(p.vx) < 0.08) p.vx = 0;
         }
-        p.x = Math.max(24, p.x + p.vx);
+        p.x = Math.max(24, Math.min(goalX + 40, p.x + p.vx));
 
-        // Gravity & platform/ground collisions
+        // Variable jump height (short hop if jump released early)
         const prevBottom = p.y + p.h;
-        const gravity = Math.max(0.68, Math.min(0.92, H * 0.00112));
-        p.vy += gravity;
+        let gravity = Math.max(0.68, Math.min(0.92, H * 0.00112));
+        if (p.vy < 0 && !keys.jumpHeld) gravity *= 1.65;
+        if (p.vy > 0) gravity *= 1.18; // snappier fall feel
+        p.vy = Math.min(18, p.vy + gravity);
         p.y += p.vy;
         p.onGround = false;
 
-        if (p.vy >= 0) {
+        if (p.vy >= 0 && p.dropT <= 0) {
           for (let i = 0; i < platforms.length; i++) {
             const pl = platforms[i];
-            if (p.x + p.w > pl.x + 4 && p.x < pl.x + pl.w - 4) {
-              if (prevBottom <= pl.y + 8 && p.y + p.h >= pl.y) {
+            if (p.x + p.w > pl.x + 6 && p.x < pl.x + pl.w - 6) {
+              if (prevBottom <= pl.y + 10 && p.y + p.h >= pl.y) {
                 p.y = pl.y - p.h;
                 p.vy = 0;
                 p.onGround = true;
@@ -887,23 +936,40 @@
         }
 
         // Camera smoothly follows player forward/backward
-        const desiredCam = Math.max(0, p.x - W * 0.32);
-        camX += (desiredCam - camX) * 0.18;
+        const desiredCam = Math.max(0, Math.min(goalX - W * 0.6, p.x - W * 0.34));
+        camX += (desiredCam - camX) * 0.2;
         if (p.x > maxWorldX) maxWorldX = p.x;
-        sc = Math.floor(maxWorldX / 12) + bonusScore;
-        ensureWorld();
+        sc = Math.floor(maxWorldX / 10) + bonusScore;
+
+        // Check goal reached
+        if (p.x + p.w >= goalX) {
+          bonusScore += 500;
+          sc += 500;
+          const b = Math.max(sc, Number(localStorage.getItem("koko_runner_best") || 0));
+          localStorage.setItem("koko_runner_best", b);
+          bestEl.textContent = "BEST: " + b;
+          const nextIdx = curLevel + 1;
+          if (nextIdx < LEVELS.length) {
+            curLevel = nextIdx;
+            showMenu("win", `¡NIVEL ${nextIdx} COMPLETADO!`, `SCORE: ${sc} · Siguiente: ${LEVELS[nextIdx].name}`, "SIGUIENTE NIVEL");
+          } else {
+            curLevel = 0;
+            showMenu("win", "¡COMPLETASTE LOS 3 NIVELES!", `SCORE FINAL: ${sc}`, "VOLVER A JUGAR");
+          }
+          break;
+        }
 
         // Sprite cadences
         if (p.onGround) {
           if (Math.abs(p.vx) > 0.6 && !p.crouching) {
-            animT += Math.min(16, 12 + sc / 600) / 60;
+            animT += Math.min(16, 12 + Math.abs(p.vx) * 0.5) / 60;
           } else {
             animT += 8 / 60;
           }
         }
         enemyAnimT += Math.min(14, 10 + sc / 500) / 60;
 
-        // Enemy patrol & collisions (Mario-style stomp on top vs hurt on side)
+        // Enemy patrol & fair stomp/hurt collisions
         for (let i = 0; i < enemies.length; i++) {
           const en = enemies[i];
           if (!en.alive) continue;
@@ -911,35 +977,38 @@
           if (en.x < en.minX) { en.x = en.minX; en.vx = Math.abs(en.vx); }
           if (en.x > en.maxX) { en.x = en.maxX; en.vx = -Math.abs(en.vx); }
 
-          if (p.x < en.x + en.w && p.x + p.w > en.x && p.y < en.y + en.h && p.y + p.h > en.y) {
-            const isStomp = p.vy > 0 && (prevBottom <= en.y + en.h * 0.45);
+          const inset = 4;
+          if (
+            p.x + inset < en.x + en.w &&
+            p.x + p.w - inset > en.x &&
+            p.y + inset < en.y + en.h &&
+            p.y + p.h > en.y
+          ) {
+            const isStomp = p.vy > 0 && (prevBottom <= en.y + en.h * 0.52);
             if (isStomp) {
               en.alive = false;
-              p.vy = -(Math.max(10.5, Math.min(13.5, H * 0.017)));
+              p.vy = -(Math.max(10.8, Math.min(13.8, H * 0.0175)));
               p.onGround = false;
               bonusScore += 100;
               pops.push({ x: en.x + en.w / 2, y: en.y, text: "+100", life: 1.0 });
             } else {
-              alive = false;
-              gameOver = true;
               hitT = 1.0;
               const b = Math.max(sc, Number(localStorage.getItem("koko_runner_best") || 0));
               localStorage.setItem("koko_runner_best", b);
               bestEl.textContent = "BEST: " + b;
-              startBtn.textContent = "REINTENTAR";
+              showMenu("gameover", "GAME OVER", `SCORE: ${sc} · Nivel ${curLevel + 1}: ${LEVELS[curLevel].name}`, "REINTENTAR");
               break;
             }
           }
         }
 
-        // Update floating score pops
         for (let i = pops.length - 1; i >= 0; i--) {
           pops[i].y -= 0.9;
           pops[i].life -= 0.03;
           if (pops[i].life <= 0) pops.splice(i, 1);
         }
       }
-      if (alive) scoreEl.textContent = "SCORE: " + sc;
+      if (mode === "play") scoreEl.textContent = "SCORE: " + sc;
     }
 
     function renderFrame() {
@@ -948,24 +1017,20 @@
       drawGroundAndPlatforms();
       drawEnemies();
       drawPops();
-      if (!alive) {
-        if (gameOver) {
-          drawPlayer("hurt");
-          if (hitT > 0.15) {
-            ctx.fillStyle = `rgba(255, 70, 50, ${(hitT * 0.22).toFixed(3)})`;
-            ctx.fillRect(0, 0, W, H);
-          }
-          drawOverlayText("GAME OVER", `SCORE: ${sc} · PULSA REINTENTAR O ESPACIO`);
-        } else {
-          drawPlayer("idle");
-          drawOverlayText("RUNNER.app", "WASD / FLECHAS · ESPACIO SALTAR");
+      if (mode === "gameover") {
+        drawPlayer("hurt");
+        if (hitT > 0.15) {
+          ctx.fillStyle = `rgba(255, 70, 50, ${(hitT * 0.22).toFixed(3)})`;
+          ctx.fillRect(0, 0, W, H);
         }
-        return;
+      } else if (mode === "play") {
+        if (!p.onGround) drawPlayer("jump");
+        else if (p.crouching) drawPlayer("crouch");
+        else if (Math.abs(p.vx) > 0.6) drawPlayer("run");
+        else drawPlayer("idle");
+      } else {
+        drawPlayer("idle");
       }
-      if (!p.onGround) drawPlayer("jump");
-      else if (p.crouching) drawPlayer("crouch");
-      else if (Math.abs(p.vx) > 0.6) drawPlayer("run");
-      else drawPlayer("idle");
     }
 
     function loop(now) {
@@ -974,10 +1039,7 @@
       lastTs = now;
       renderAcc += dt;
       simAcc += dt;
-      if (renderAcc < FRAME_MS) {
-        raf = requestAnimationFrame(loop);
-        return;
-      }
+      if (renderAcc < FRAME_MS) { raf = requestAnimationFrame(loop); return; }
       renderAcc %= FRAME_MS;
       const simSteps = Math.min(6, Math.floor(simAcc / SIM_MS));
       if (simSteps > 0) {
@@ -996,7 +1058,8 @@
       if (e.code === "KeyS" || e.code === "ArrowDown")  { e.preventDefault(); keys.down = true; }
       if (e.code === "KeyW" || e.code === "ArrowUp" || e.code === "Space") {
         e.preventDefault();
-        if (!alive) startGame();
+        keys.jumpHeld = true;
+        if (mode !== "play") startLevel(curLevel);
         else jump();
       }
     }
@@ -1004,27 +1067,41 @@
       if (e.code === "KeyA" || e.code === "ArrowLeft")  keys.left = false;
       if (e.code === "KeyD" || e.code === "ArrowRight") keys.right = false;
       if (e.code === "KeyS" || e.code === "ArrowDown")  keys.down = false;
+      if (e.code === "KeyW" || e.code === "ArrowUp" || e.code === "Space") keys.jumpHeld = false;
     }
 
-    // Mobile touch pad buttons
+    overlay.querySelectorAll(".runner-lvl-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        curLevel = Number(btn.dataset.lvl);
+        overlay.querySelectorAll(".runner-lvl-btn").forEach(b => b.classList.toggle("is-selected", b === btn));
+        buildLevel(curLevel);
+        renderFrame();
+      });
+    });
+
+    playBtn.addEventListener("click", () => startLevel(curLevel));
+    menuBtn.addEventListener("click", () => {
+      showMenu("menu", "RUNNER.app", "Elige un nivel para empezar", "JUGAR");
+    });
+    exitBtn.addEventListener("click", closeGame);
+
     overlay.querySelectorAll(".runner-pad-btn").forEach(btn => {
       const k = btn.dataset.key;
       const down = e => {
-        e.preventDefault();
-        e.stopPropagation();
+        e.preventDefault(); e.stopPropagation();
         btn.classList.add("is-down");
         if (k === "jump") {
-          if (!alive) startGame();
-          else jump();
+          keys.jumpHeld = true;
+          if (mode === "play") jump();
         } else {
           keys[k] = true;
         }
       };
       const up = e => {
-        e.preventDefault();
-        e.stopPropagation();
+        e.preventDefault(); e.stopPropagation();
         btn.classList.remove("is-down");
-        if (k !== "jump") keys[k] = false;
+        if (k === "jump") keys.jumpHeld = false;
+        else keys[k] = false;
       };
       btn.addEventListener("pointerdown", down);
       btn.addEventListener("pointerup", up);
@@ -1032,19 +1109,11 @@
       btn.addEventListener("pointerleave", up);
     });
 
-    startBtn.addEventListener("click", startGame);
-    exitBtn.addEventListener("click", closeGame);
-    overlay.addEventListener("pointerdown", e => {
-      if (e.target.closest("#runner-start, #runner-exit-btn, .runner-pad-btn")) return;
-      e.preventDefault();
-      if (!alive) startGame();
-      else jump();
-    });
     window.addEventListener("resize", resize);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
 
-    resetWorld();
+    buildLevel(0);
     renderAcc = FRAME_MS;
     raf = requestAnimationFrame(loop);
   }

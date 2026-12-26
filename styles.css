@@ -1567,3 +1567,74 @@ html[data-theme="light"] .fab-avatar-dash {
 @media (min-width: 900px) and (pointer: fine) {
   .runner-touch-controls { display: none; }
 }
+
+/* ===== RUNNER.app Level Menu ===== */
+.runner-menu-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 670;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(6, 9, 8, 0.56);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  padding: 20px;
+}
+.runner-menu-overlay.hidden { display: none; }
+.runner-menu-card {
+  width: min(400px, 100%);
+  padding: 24px 22px;
+  border-radius: 18px;
+  border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(14, 19, 17, 0.88);
+  text-align: center;
+  font-family: "IBM Plex Mono", monospace;
+}
+.runner-menu-eyebrow {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: rgba(198, 255, 0, 0.85);
+  margin-bottom: 6px;
+}
+.runner-menu-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  color: #f4f7f5;
+}
+.runner-menu-sub {
+  margin: 8px 0 18px;
+  font-size: 12px;
+  color: rgba(238,243,240,0.72);
+}
+.runner-level-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.runner-lvl-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.14);
+  background: rgba(255,255,255,0.04);
+  color: #eef3f0;
+  font-family: "IBM Plex Mono", monospace;
+  cursor: pointer;
+}
+.runner-lvl-btn strong { font-size: 16px; color: #c6ff00; }
+.runner-lvl-btn span { font-size: 11px; opacity: 0.82; }
+.runner-lvl-btn.is-selected {
+  border-color: #c6ff00;
+  background: rgba(198, 255, 0, 0.14);
+}
+.runner-menu-actions .tool-btn {
+  min-width: 160px;
+  justify-content: center;
+  padding: 10px 22px;
+}
