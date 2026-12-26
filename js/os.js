@@ -408,27 +408,82 @@
     openWindow(cat === "all" ? "propio" : cat, title, code, html);
   }
 
-  // ===== RUNNER.app (8-bit sprite character: idle, run, jump) =====
+  // ===== RUNNER.app (Fullscreen 8-bit runner: idle, run, jump + faster fluid anim) =====
   let runnerKeyBound = false;
   let runnerJumpFn = null;
+  let runnerCloseFn = null;
   function openRunner() {
-    if (openWins["runner"]) { focusWin("runner"); return; }
-    openWindow("runner", "RUNNER.app", "APP-02", `<p class="win-sub">Espacio o tap para saltar.</p><div class="app-toolbar"><span id="runner-score">SCORE: 0</span><span id="runner-best" style="opacity:0.7;">BEST: ${localStorage.getItem("koko_runner_best") || 0}</span><button id="runner-start" class="tool-btn btn-accent" type="button">JUGAR</button></div><canvas id="runner-canvas" class="canvas-frame" width="510" height="190" style="image-rendering:pixelated;"></canvas>`, "min(560px, calc(100vw - 28px))");
-    const c = document.getElementById("runner-canvas"), ctx = c.getContext("2d");
-    const scoreEl = document.getElementById("runner-score"), bestEl = document.getElementById("runner-best");
-    const GROUND_Y = 170;
-    const p = { x: 48, y: GROUND_Y - 38, vy: 0, w: 22, h: 38, g: GROUND_Y - 38 };
-    const SPR = { fw: 64, fh: 96, nf: 8, dw: 40, dh: 60 };
+    let overlay = document.getElementById("runner-fullscreen");
+    if (overlay) {
+      overlay.classList.remove("hidden");
+      return;
+    }
+
+    overlay = document.createElement("section");
+    overlay.id = "runner-fullscreen";
+    overlay.className = "runner-fullscreen";
+    overlay.setAttribute("aria-label", "RUNNER.app");
+    overlay.innerHTML = `
+      <canvas id="runner-canvas" class="runner-fullscreen-canvas"></canvas>
+      <button id="runner-exit-btn" class="runner-exit-btn" type="button">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        <span>Salir al cuarto</span>
+      </button>
+      <div class="runner-hud">
+        <span id="runner-score">SCORE: 0</span>
+        <span id="runner-best" class="runner-best">BEST: ${localStorage.getItem("koko_runner_best") || 0}</span>
+        <button id="runner-start" class="tool-btn btn-accent" type="button">JUGAR</button>
+      </div>
+      <div class="runner-bottom-hint">Espacio o tap para saltar · Esc para salir</div>
+    `;
+    document.body.appendChild(overlay);
+
+    const c = document.getElementById("runner-canvas");
+    const ctx = c.getContext("2d");
+    const scoreEl = document.getElementById("runner-score");
+    const bestEl = document.getElementById("runner-best");
+    const startBtn = document.getElementById("runner-start");
+    const exitBtn = document.getElementById("runner-exit-btn");
+
+    const SPR = { fw: 64, fh: 96, nf: 8 };
     const imgs = { idle: new Image(), run: new Image(), jump: new Image() };
     imgs.idle.src = "assets/runner/koko-idle.png?v=1";
     imgs.run.src  = "assets/runner/koko-run.png?v=1";
     imgs.jump.src = "assets/runner/koko-jump.png?v=1";
 
+    let W = 0, H = 0, GROUND_Y = 0, dw = 84, dh = 126;
+    const p = { x: 96, y: 0, vy: 0, w: 40, h: 74, g: 0 };
+
+    function resize() {
+      W = window.innerWidth;
+      H = window.innerHeight;
+      c.width = W;
+      c.height = H;
+      GROUND_Y = Math.round(H * 0.78);
+      dh = Math.round(Math.max(88, Math.min(138, H * 0.21)));
+      dw = Math.round(dh * SPR.fw / SPR.fh);
+      p.w = Math.round(dw * 0.54);
+      p.h = Math.round(dh * 0.62);
+      p.x = Math.round(Math.max(64, Math.min(180, W * 0.14)));
+      const wasOnGround = p.y >= p.g - 1 || p.g === 0;
+      p.g = GROUND_Y - p.h;
+      if (wasOnGround) p.y = p.g;
+    }
+    resize();
+
     let obs = [], sc = 0, alive = false, gameOver = false, f = 0, animT = 0, raf = null;
 
     function drawGround() {
+      ctx.fillStyle = "rgba(198, 255, 0, 0.08)";
+      ctx.fillRect(0, GROUND_Y + 4, W, H - GROUND_Y);
       ctx.fillStyle = "#c6ff00";
-      ctx.fillRect(0, GROUND_Y, c.width, 3);
+      ctx.fillRect(0, GROUND_Y, W, 4);
+      // subtle moving floor ticks when running
+      const tickOff = Math.floor((sc * 4.5) % 48);
+      ctx.fillStyle = "rgba(198, 255, 0, 0.22)";
+      for (let x = -tickOff; x < W; x += 48) {
+        ctx.fillRect(x, GROUND_Y + 14, 16, 2);
+      }
     }
 
     function drawPlayer(state) {
@@ -439,43 +494,69 @@
         frame = Math.floor(animT) % SPR.nf;
       } else if (state === "jump") {
         img = imgs.jump;
-        if (p.vy < -6.5) frame = 2;
-        else if (p.vy < -2.5) frame = 3;
-        else if (p.vy < 2.5) frame = 4;
-        else if (p.vy < 6.5) frame = 5;
+        if (p.vy < -8.5) frame = 2;
+        else if (p.vy < -3.0) frame = 3;
+        else if (p.vy < 3.0) frame = 4;
+        else if (p.vy < 8.5) frame = 5;
         else frame = 6;
       } else {
         img = imgs.idle;
         frame = Math.floor(animT) % SPR.nf;
       }
       if (img.complete && img.naturalWidth > 0) {
-        const dx = Math.round(p.x + p.w / 2 - SPR.dw / 2);
-        const dy = Math.round(p.y + p.h - SPR.dh + 1);
-        ctx.drawImage(img, frame * SPR.fw, 0, SPR.fw, SPR.fh, dx, dy, SPR.dw, SPR.dh);
+        const dx = Math.round(p.x + p.w / 2 - dw / 2);
+        const dy = Math.round(p.y + p.h - dh + 2);
+        ctx.drawImage(img, frame * SPR.fw, 0, SPR.fw, SPR.fh, dx, dy, dw, dh);
       } else {
-        ctx.fillStyle = "#9f5f34"; ctx.fillRect(p.x, p.y + 8, p.w, p.h - 8);
-        ctx.fillStyle = "#0a0c0b"; ctx.fillRect(p.x, p.y, p.w, 9);
+        ctx.fillStyle = "#9f5f34"; ctx.fillRect(p.x, p.y + 12, p.w, p.h - 12);
+        ctx.fillStyle = "#0a0c0b"; ctx.fillRect(p.x, p.y, p.w, 14);
       }
     }
 
-    function drawOverlayText(text) {
-      ctx.fillStyle = "#c6ff00";
-      ctx.font = '700 13px "IBM Plex Mono", monospace';
+    function drawOverlayText(title, sub) {
       ctx.textAlign = "center";
-      ctx.fillText(text, c.width / 2, 90);
+      ctx.fillStyle = "#c6ff00";
+      ctx.font = `700 ${Math.round(Math.max(22, Math.min(34, W * 0.032)))}px "IBM Plex Mono", monospace`;
+      ctx.fillText(title, W / 2, Math.round(H * 0.42));
+      if (sub) {
+        ctx.fillStyle = "rgba(238,243,240,0.68)";
+        ctx.font = `500 13px "IBM Plex Mono", monospace`;
+        ctx.fillText(sub, W / 2, Math.round(H * 0.42) + 30);
+      }
       ctx.textAlign = "start";
     }
 
-    const jump = () => { if (alive && p.y >= p.g) p.vy = -10.8; };
+    const jump = () => {
+      if (alive && p.y >= p.g - 1) {
+        p.vy = -(Math.max(13.5, Math.min(17.5, H * 0.022)));
+      }
+    };
     runnerJumpFn = jump;
+
+    function startGame() {
+      if (raf) cancelAnimationFrame(raf);
+      p.y = p.g; p.vy = 0; obs = []; sc = 0; alive = true; gameOver = false; f = 0; animT = 0;
+      startBtn.textContent = "REINICIAR";
+      loop();
+    }
+
+    function closeGame() {
+      if (raf) { cancelAnimationFrame(raf); raf = null; }
+      window.removeEventListener("resize", resize);
+      overlay.remove();
+      runnerJumpFn = null;
+      runnerCloseFn = null;
+    }
+    runnerCloseFn = closeGame;
 
     function loop() {
       if (!document.getElementById("runner-canvas")) return;
-      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.clearRect(0, 0, W, H);
       drawGround();
 
       if (!alive) {
-        animT += 0.13;
+        // Faster, smoother idle bounce
+        animT += 0.22;
         drawPlayer("idle");
         if (gameOver) {
           ctx.fillStyle = "#00e5d1";
@@ -483,28 +564,35 @@
             const o = obs[i];
             ctx.fillRect(o.x, GROUND_Y - o.h, o.w, o.h);
           }
-          drawOverlayText("GAME OVER");
+          drawOverlayText("GAME OVER", `SCORE: ${sc} · PULSA REINICIAR O ESPACIO`);
         } else {
-          drawOverlayText("PULSA JUGAR");
+          drawOverlayText("RUNNER.app", "PULSA JUGAR O ESPACIO");
         }
         raf = requestAnimationFrame(loop);
         return;
       }
 
-      f++; sc++; scoreEl.textContent = "SCORE: " + sc;
-      p.vy += 0.62; p.y += p.vy;
+      f++; sc++;
+      scoreEl.textContent = "SCORE: " + sc;
+      const gravity = Math.max(0.68, Math.min(0.92, H * 0.00112));
+      p.vy += gravity;
+      p.y += p.vy;
       if (p.y > p.g) { p.y = p.g; p.vy = 0; }
 
-      const speed = 4.6 + sc / 1100;
-      if (p.y < p.g) {
+      const speed = Math.max(6.2, W * 0.0062) + sc / 780;
+      if (p.y < p.g - 1) {
         drawPlayer("jump");
       } else {
-        animT += 0.22 + sc / 6000;
+        // Faster, more fluid 8-frame run animation synced with speed
+        animT += 0.36 + sc / 4500;
         drawPlayer("run");
       }
 
-      if (f % Math.max(46, 76 - Math.floor(sc / 260)) === 0) {
-        obs.push({ x: c.width, w: 14 + Math.random() * 14, h: 20 + Math.random() * 24 });
+      const spawnGap = Math.max(46, 82 - Math.floor(sc / 220));
+      if (f % spawnGap === 0) {
+        const ow = Math.round(20 + Math.random() * 22);
+        const oh = Math.round(Math.max(32, dh * (0.30 + Math.random() * 0.24)));
+        obs.push({ x: W + 20, w: ow, h: oh });
       }
       ctx.fillStyle = "#00e5d1";
       for (let i = obs.length - 1; i >= 0; i--) {
@@ -517,29 +605,39 @@
           const b = Math.max(sc, Number(localStorage.getItem("koko_runner_best") || 0));
           localStorage.setItem("koko_runner_best", b);
           bestEl.textContent = "BEST: " + b;
+          startBtn.textContent = "REINTENTAR";
           raf = requestAnimationFrame(loop);
           return;
         }
-        if (o.x + o.w < 0) obs.splice(i, 1);
+        if (o.x + o.w < -40) obs.splice(i, 1);
       }
       raf = requestAnimationFrame(loop);
     }
 
-    document.getElementById("runner-start").addEventListener("click", () => {
-      if (raf) cancelAnimationFrame(raf);
-      p.y = p.g; p.vy = 0; obs = []; sc = 0; alive = true; gameOver = false; f = 0; animT = 0;
-      loop();
+    startBtn.addEventListener("click", startGame);
+    exitBtn.addEventListener("click", closeGame);
+    c.addEventListener("pointerdown", () => {
+      if (!alive) startGame();
+      else jump();
     });
-    c.addEventListener("pointerdown", jump);
+    window.addEventListener("resize", resize);
+
     if (!runnerKeyBound) {
       runnerKeyBound = true;
       window.addEventListener("keydown", e => {
-        if (e.code === "Space" && openWins["runner"] && document.getElementById("runner-canvas") && runnerJumpFn) {
+        if (!document.getElementById("runner-fullscreen")) return;
+        if (e.code === "Escape" && runnerCloseFn) {
           e.preventDefault();
-          runnerJumpFn();
+          runnerCloseFn();
+        } else if (e.code === "Space") {
+          e.preventDefault();
+          const btn = document.getElementById("runner-start");
+          if (runnerJumpFn && btn && btn.textContent === "REINICIAR") runnerJumpFn();
+          else if (btn) btn.click();
         }
       });
     }
+
     loop();
   }
 
