@@ -477,9 +477,9 @@
     imgs.crouch.src = "assets/runner/koko-crouch.png?v=1";
     imgs.e1.src     = "assets/runner/enemy1-walk.png?v=1";
     imgs.e2.src     = "assets/runner/enemy2-walk.png?v=1";
-    imgs.bg1.src    = "assets/runner/bg-1.webp?v=1";
-    imgs.bg2.src    = "assets/runner/bg-2.webp?v=1";
-    imgs.bg3.src    = "assets/runner/bg-3.webp?v=1";
+    imgs.bg1.src    = "assets/runner/bg-1.webp?v=2";
+    imgs.bg2.src    = "assets/runner/bg-2.webp?v=2";
+    imgs.bg3.src    = "assets/runner/bg-3.webp?v=2";
     const bgList = [imgs.bg1, imgs.bg2, imgs.bg3];
 
     let W = 0, H = 0, dpr = 1, GROUND_Y = 0, dw = 96, dh = 152, runDw = 112, hurtDw = 108;
@@ -600,20 +600,27 @@
     }
 
     function drawBackground() {
-      // Smoothly cycle through uploaded panoramic backgrounds every 2200px of camera travel
-      const zoneLen = 2200;
-      const zoneIdx = Math.floor(camX / zoneLen) % bgList.length;
-      const bgImg = bgList[zoneIdx];
-      if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
-        const aspect = bgImg.naturalWidth / bgImg.naturalHeight;
-        const drawH = Math.max(H, Math.round(H * 1.0));
+      // Continuous seamless panorama: bg1 -> bg2 -> bg3 -> bg1...
+      // Re-enable high-quality smoothing (sprites turn it off right after).
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      const ready = bgList.every(b => b && b.complete && b.naturalWidth > 0);
+      if (ready) {
+        const aspect = bgList[0].naturalWidth / bgList[0].naturalHeight;
+        const drawH = Math.max(H, 1);
         const tileW = Math.round(drawH * aspect);
-        const scroll = ((camX * 0.25) % tileW + tileW) % tileW;
-        for (let tx = -scroll; tx < W + tileW; tx += tileW) {
-          ctx.drawImage(bgImg, Math.floor(tx), 0, tileW + 1, drawH);
+        const stripW = tileW * bgList.length;
+        const scroll = ((camX * 0.28) % stripW + stripW) % stripW;
+        const firstIdx = Math.floor(scroll / tileW);
+        let drawX = -(scroll - firstIdx * tileW);
+        let idx = firstIdx % bgList.length;
+        while (drawX < W + 2) {
+          ctx.drawImage(bgList[idx], Math.floor(drawX), 0, tileW + 1, drawH);
+          drawX += tileW;
+          idx = (idx + 1) % bgList.length;
         }
         // Subtle dark scrim so 8-bit characters & platforms pop clearly
-        ctx.fillStyle = "rgba(8, 12, 10, 0.34)";
+        ctx.fillStyle = "rgba(8, 12, 10, 0.28)";
         ctx.fillRect(0, 0, W, H);
       } else {
         ctx.fillStyle = "#0b100e";
