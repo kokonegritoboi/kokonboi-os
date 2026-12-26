@@ -446,10 +446,11 @@
     const exitBtn = document.getElementById("runner-exit-btn");
 
     const SPR = { fw: 64, fh: 96, nf: 8 };
-    const imgs = { idle: new Image(), run: new Image(), jump: new Image() };
+    const imgs = { idle: new Image(), run: new Image(), jump: new Image(), hurt: new Image() };
     imgs.idle.src = "assets/runner/koko-idle.png?v=1";
     imgs.run.src  = "assets/runner/koko-run.png?v=1";
     imgs.jump.src = "assets/runner/koko-jump.png?v=1";
+    imgs.hurt.src = "assets/runner/koko-hurt.png?v=1";
 
     let W = 0, H = 0, GROUND_Y = 0, dw = 84, dh = 126;
     const p = { x: 96, y: 0, vy: 0, w: 40, h: 74, g: 0 };
@@ -471,7 +472,7 @@
     }
     resize();
 
-    let obs = [], sc = 0, alive = false, gameOver = false, f = 0, animT = 0, raf = null;
+    let obs = [], sc = 0, alive = false, gameOver = false, f = 0, animT = 0, hitT = 0, raf = null;
 
     function drawGround() {
       ctx.fillStyle = "rgba(198, 255, 0, 0.08)";
@@ -488,8 +489,13 @@
 
     function drawPlayer(state) {
       ctx.imageSmoothingEnabled = false;
-      let img = imgs.idle, frame = 0;
-      if (state === "run") {
+      let img = imgs.idle, frame = 0, fw = SPR.fw, drawW = dw;
+      if (state === "hurt") {
+        img = imgs.hurt;
+        fw = 80;
+        drawW = Math.round(dh * 80 / SPR.fh);
+        frame = 0;
+      } else if (state === "run") {
         img = imgs.run;
         frame = Math.floor(animT) % SPR.nf;
       } else if (state === "jump") {
@@ -504,9 +510,10 @@
         frame = Math.floor(animT) % SPR.nf;
       }
       if (img.complete && img.naturalWidth > 0) {
-        const dx = Math.round(p.x + p.w / 2 - dw / 2);
+        const shakeX = state === "hurt" && hitT > 0 ? Math.round((Math.random() - 0.5) * hitT * 16) : 0;
+        const dx = Math.round(p.x + p.w / 2 - drawW / 2) + shakeX;
         const dy = Math.round(p.y + p.h - dh + 2);
-        ctx.drawImage(img, frame * SPR.fw, 0, SPR.fw, SPR.fh, dx, dy, dw, dh);
+        ctx.drawImage(img, frame * fw, 0, fw, SPR.fh, dx, dy, drawW, dh);
       } else {
         ctx.fillStyle = "#9f5f34"; ctx.fillRect(p.x, p.y + 12, p.w, p.h - 12);
         ctx.fillStyle = "#0a0c0b"; ctx.fillRect(p.x, p.y, p.w, 14);
@@ -535,7 +542,7 @@
 
     function startGame() {
       if (raf) cancelAnimationFrame(raf);
-      p.y = p.g; p.vy = 0; obs = []; sc = 0; alive = true; gameOver = false; f = 0; animT = 0;
+      p.y = p.g; p.vy = 0; obs = []; sc = 0; alive = true; gameOver = false; f = 0; animT = 0; hitT = 0;
       startBtn.textContent = "REINICIAR";
       loop();
     }
@@ -555,17 +562,22 @@
       drawGround();
 
       if (!alive) {
-        // Faster, smoother idle bounce
-        animT += 0.22;
-        drawPlayer("idle");
         if (gameOver) {
+          if (hitT > 0) hitT = Math.max(0, hitT - 0.045);
           ctx.fillStyle = "#00e5d1";
           for (let i = 0; i < obs.length; i++) {
             const o = obs[i];
             ctx.fillRect(o.x, GROUND_Y - o.h, o.w, o.h);
           }
-          drawOverlayText("GAME OVER", `SCORE: ${sc} · PULSA REINICIAR O ESPACIO`);
+          drawPlayer("hurt");
+          if (hitT > 0.15) {
+            ctx.fillStyle = `rgba(255, 70, 50, ${(hitT * 0.22).toFixed(3)})`;
+            ctx.fillRect(0, 0, W, H);
+          }
+          drawOverlayText("GAME OVER", `SCORE: ${sc} · PULSA REINTENTAR O ESPACIO`);
         } else {
+          animT += 0.22;
+          drawPlayer("idle");
           drawOverlayText("RUNNER.app", "PULSA JUGAR O ESPACIO");
         }
         raf = requestAnimationFrame(loop);
@@ -602,6 +614,7 @@
         if (p.x < o.x + o.w && p.x + p.w > o.x && p.y + p.h > GROUND_Y - o.h) {
           alive = false;
           gameOver = true;
+          hitT = 1.0;
           const b = Math.max(sc, Number(localStorage.getItem("koko_runner_best") || 0));
           localStorage.setItem("koko_runner_best", b);
           bestEl.textContent = "BEST: " + b;
