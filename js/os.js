@@ -424,7 +424,7 @@
     overlay.className = "runner-fullscreen";
     overlay.setAttribute("aria-label", "RUNNER.app");
     overlay.innerHTML = `
-      <canvas id="runner-canvas" class="runner-fullscreen-canvas"></canvas>
+      <canvas id="runner-canvas" class="runner-fullscreen-canvas" style="touch-action:none;"></canvas>
       <button id="runner-exit-btn" class="runner-exit-btn" type="button">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
         <span>Salir al cuarto</span>
@@ -485,7 +485,7 @@
     // Sweet spot: smooth 60 fps game/scroll/physics + classic pixel-art sprite cadence (8 fps idle / 12 fps run)
     const FRAME_MS = 1000 / 60;
     const SIM_MS = 1000 / 60;
-    let obs = [], sc = 0, alive = false, gameOver = false, f = 0, animT = 0, hitT = 0, hurtAnim = 0, raf = null, lastTs = 0, renderAcc = 0, simAcc = 0;
+    let obs = [], sc = 0, alive = false, gameOver = false, f = 0, animT = 0, hitT = 0, hurtAnim = 0, jumpBuf = 0, coyote = 0, raf = null, lastTs = 0, renderAcc = 0, simAcc = 0;
 
     function drawGround() {
       ctx.fillStyle = "rgba(198, 255, 0, 0.08)";
@@ -557,16 +557,27 @@
       ctx.textAlign = "start";
     }
 
+    const doJump = () => {
+      p.vy = -(Math.max(13.5, Math.min(17.5, H * 0.022)));
+      p.y = Math.min(p.y, p.g - 2);
+      jumpBuf = 0;
+      coyote = 0;
+    };
+
     const jump = () => {
-      if (alive && p.y >= p.g - 1) {
-        p.vy = -(Math.max(13.5, Math.min(17.5, H * 0.022)));
+      if (!alive) return;
+      if (p.y >= p.g - 1 || coyote > 0) {
+        doJump();
+        renderFrame(); // zero-delay visual lift on exact input frame
+      } else {
+        jumpBuf = 9; // ~150 ms jump buffer so early taps fire on landing
       }
     };
     runnerJumpFn = jump;
 
     function startGame() {
       if (raf) cancelAnimationFrame(raf);
-      p.y = p.g; p.vy = 0; obs = []; sc = 0; alive = true; gameOver = false; f = 0; animT = 0; hitT = 0; hurtAnim = 0; lastTs = 0; renderAcc = FRAME_MS; simAcc = 0;
+      p.y = p.g; p.vy = 0; obs = []; sc = 0; alive = true; gameOver = false; f = 0; animT = 0; hitT = 0; hurtAnim = 0; jumpBuf = 0; coyote = 0; lastTs = 0; renderAcc = FRAME_MS; simAcc = 0;
       startBtn.textContent = "REINICIAR";
       raf = requestAnimationFrame(loop);
     }
@@ -592,10 +603,21 @@
           continue;
         }
         f++; sc++;
+        if (jumpBuf > 0) jumpBuf--;
+        if (p.y >= p.g - 1) coyote = 5; // ~83 ms coyote window
+        else if (coyote > 0) coyote--;
+
+        if (jumpBuf > 0 && (p.y >= p.g - 1 || coyote > 0)) {
+          doJump();
+        }
         const gravity = Math.max(0.68, Math.min(0.92, H * 0.00112));
         p.vy += gravity;
         p.y += p.vy;
-        if (p.y > p.g) { p.y = p.g; p.vy = 0; }
+        if (p.y >= p.g) {
+          p.y = p.g;
+          p.vy = 0;
+          if (jumpBuf > 0) doJump();
+        }
 
         const speed = Math.max(6.2, W * 0.0062) + sc / 780;
         if (p.y >= p.g - 1) {
@@ -676,7 +698,9 @@
 
     startBtn.addEventListener("click", startGame);
     exitBtn.addEventListener("click", closeGame);
-    c.addEventListener("pointerdown", () => {
+    overlay.addEventListener("pointerdown", e => {
+      if (e.target.closest("#runner-start, #runner-exit-btn")) return;
+      e.preventDefault();
       if (!alive) startGame();
       else jump();
     });

@@ -818,8 +818,15 @@ function step(now, dt, cam) {
     }
   }
 
-  // When disabled/docked: keep mini avatar tracking cursor & shut down 3D orb + light
-  if (!avatarEnabled) {
+  // Auto-hide avatar when inside the computer (#os-view) or TV/RUNNER screen (#runner-fullscreen),
+  // and automatically bring it back when returning to the 360° room (preserving manual toggle).
+  const osViewEl = document.getElementById("os-view");
+  const inPcOrScreen = Boolean(
+    (osViewEl && !osViewEl.classList.contains("hidden")) ||
+    document.getElementById("runner-fullscreen")
+  );
+  // When disabled/docked or inside PC/screen: keep mini avatar tracking cursor & shut down 3D orb + light
+  if (!avatarEnabled || inPcOrScreen) {
     if (miniAvatarCtrl && dockMiniEl) {
       const r = dockMiniEl.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) {
