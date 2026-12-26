@@ -446,14 +446,15 @@
     const exitBtn = document.getElementById("runner-exit-btn");
 
     const SPR = { fw: 48, fh: 76, nf: 8 };
+    const runFw = 56;
     const hurtFw = 54;
     const imgs = { idle: new Image(), run: new Image(), jump: new Image(), hurt: new Image() };
     imgs.idle.src = "assets/runner/koko-idle.png?v=2";
-    imgs.run.src  = "assets/runner/koko-run.png?v=2";
+    imgs.run.src  = "assets/runner/koko-run.png?v=3";
     imgs.jump.src = "assets/runner/koko-jump.png?v=2";
-    imgs.hurt.src = "assets/runner/koko-hurt.png?v=2";
+    imgs.hurt.src = "assets/runner/koko-hurt.png?v=3";
 
-    let W = 0, H = 0, dpr = 1, GROUND_Y = 0, dw = 96, dh = 152, hurtDw = 108;
+    let W = 0, H = 0, dpr = 1, GROUND_Y = 0, dw = 96, dh = 152, runDw = 112, hurtDw = 108;
     const p = { x: 96, y: 0, vy: 0, w: 40, h: 74, g: 0 };
 
     function resize() {
@@ -470,6 +471,7 @@
       const physScale = Math.max(1, Math.round(targetPhysH / SPR.fh));
       dh = (SPR.fh * physScale) / dpr;
       dw = (SPR.fw * physScale) / dpr;
+      runDw = (runFw * physScale) / dpr;
       hurtDw = (hurtFw * physScale) / dpr;
       p.w = Math.round(dw * 0.54);
       p.h = Math.round(dh * 0.72);
@@ -480,7 +482,7 @@
     }
     resize();
 
-    let obs = [], sc = 0, alive = false, gameOver = false, f = 0, animT = 0, hitT = 0, raf = null;
+    let obs = [], sc = 0, alive = false, gameOver = false, f = 0, animT = 0, hitT = 0, hurtAnim = 0, raf = null;
 
     function drawGround() {
       ctx.fillStyle = "rgba(198, 255, 0, 0.08)";
@@ -505,6 +507,8 @@
         frame = 0;
       } else if (state === "run") {
         img = imgs.run;
+        fw = runFw;
+        drawW = runDw;
         frame = Math.floor(animT) % SPR.nf;
       } else if (state === "jump") {
         img = imgs.jump;
@@ -518,9 +522,18 @@
         frame = Math.floor(animT) % SPR.nf;
       }
       if (img.complete && img.naturalWidth > 0) {
-        const shakeX = state === "hurt" && hitT > 0 ? Math.round((Math.random() - 0.5) * hitT * 16 * dpr) / dpr : 0;
-        const dx = Math.round((p.x + p.w / 2 - drawW / 2) * dpr) / dpr + shakeX;
-        const dy = Math.round((p.y + p.h - dh) * dpr) / dpr + (dh / SPR.fh);
+        const pxStep = dh / SPR.fh;
+        let offX = 0, offY = 0;
+        if (state === "hurt") {
+          // Recoil hop + knockback + subtle post-hit stagger snapped to physical pixels
+          const recoilX = -hitT * 18 + (hitT > 0 ? (Math.random() - 0.5) * hitT * 10 : 0);
+          const hopY = hitT > 0 ? -Math.sin(Math.min(1, hitT) * Math.PI) * 20 : 0;
+          const pulseY = hitT <= 0 ? Math.round(Math.sin(hurtAnim * 0.16)) * pxStep : 0;
+          offX = Math.round(recoilX * dpr) / dpr;
+          offY = Math.round(hopY * dpr) / dpr + pulseY;
+        }
+        const dx = Math.round((p.x + p.w / 2 - drawW / 2) * dpr) / dpr + offX;
+        const dy = Math.round((p.y + p.h - dh) * dpr) / dpr + pxStep + offY;
         ctx.drawImage(img, frame * fw, 0, fw, SPR.fh, dx, dy, drawW, dh);
       } else {
         ctx.fillStyle = "#9f5f34"; ctx.fillRect(p.x, p.y + 12, p.w, p.h - 12);
@@ -550,7 +563,7 @@
 
     function startGame() {
       if (raf) cancelAnimationFrame(raf);
-      p.y = p.g; p.vy = 0; obs = []; sc = 0; alive = true; gameOver = false; f = 0; animT = 0; hitT = 0;
+      p.y = p.g; p.vy = 0; obs = []; sc = 0; alive = true; gameOver = false; f = 0; animT = 0; hitT = 0; hurtAnim = 0;
       startBtn.textContent = "REINICIAR";
       loop();
     }
@@ -571,6 +584,7 @@
 
       if (!alive) {
         if (gameOver) {
+          hurtAnim++;
           if (hitT > 0) hitT = Math.max(0, hitT - 0.045);
           ctx.fillStyle = "#00e5d1";
           for (let i = 0; i < obs.length; i++) {
