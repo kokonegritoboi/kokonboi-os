@@ -431,7 +431,9 @@
       </button>
       <div class="runner-hud">
         <span id="runner-lvl">NVL 1</span>
+        <span id="runner-coins">● 0</span>
         <span id="runner-score">SCORE: 0</span>
+        <span id="runner-weapon" class="runner-weapon hidden">ARMA</span>
         <span id="runner-best" class="runner-best">BEST: ${localStorage.getItem("koko_runner_best") || 0}</span>
         <button id="runner-menu-btn" class="tool-btn" type="button">MENÚ</button>
       </div>
@@ -442,9 +444,9 @@
           <h2 class="runner-menu-title" id="runner-menu-title">RUNNER.app</h2>
           <p class="runner-menu-sub" id="runner-menu-sub">Elige un nivel para empezar</p>
           <div class="runner-level-grid" id="runner-level-grid">
-            <button class="runner-lvl-btn is-selected" data-lvl="0" type="button"><strong>01</strong><span>Patio</span></button>
-            <button class="runner-lvl-btn" data-lvl="1" type="button"><strong>02</strong><span>Terraza</span></button>
-            <button class="runner-lvl-btn" data-lvl="2" type="button"><strong>03</strong><span>Azotea</span></button>
+            <button class="runner-lvl-btn is-selected" data-lvl="0" type="button"><strong>01</strong><span>Calle</span></button>
+            <button class="runner-lvl-btn" data-lvl="1" type="button"><strong>02</strong><span>Aeropuerto</span></button>
+            <button class="runner-lvl-btn" data-lvl="2" type="button"><strong>03</strong><span>México</span></button>
           </div>
           <div class="runner-menu-actions">
             <button id="runner-play-btn" class="tool-btn btn-accent" type="button">JUGAR</button>
@@ -459,17 +461,20 @@
         </div>
         <div class="runner-touch-group">
           <button class="runner-pad-btn" data-key="down" type="button" aria-label="Agacharse">▼</button>
+          <button class="runner-pad-btn runner-pad-fire" data-key="fire" type="button" aria-label="Disparar">●</button>
           <button class="runner-pad-btn runner-pad-jump" data-key="jump" type="button" aria-label="Saltar">▲</button>
         </div>
       </div>
-      <div class="runner-bottom-hint">WASD / Flechas · Espacio saltar · S+Espacio bajar · Esc salir</div>
+      <div class="runner-bottom-hint">WASD / Flechas · Espacio saltar · S+Espacio bajar · F/Shift disparar · Esc salir</div>
     `;
     document.body.appendChild(overlay);
 
     const c = document.getElementById("runner-canvas");
     const ctx = c.getContext("2d");
     const lvlEl = document.getElementById("runner-lvl");
+    const coinsEl = document.getElementById("runner-coins");
     const scoreEl = document.getElementById("runner-score");
+    const weaponEl = document.getElementById("runner-weapon");
     const bestEl = document.getElementById("runner-best");
     const menuBtn = document.getElementById("runner-menu-btn");
     const menuOverlay = document.getElementById("runner-menu-overlay");
@@ -481,11 +486,12 @@
     const SPR = { fw: 48, fh: 76, nf: 8 };
     const runFw = 56;
     const hurtFw = 54;
+    const SAFE_ZONE_X = 560;
     const imgs = {
       idle: new Image(), run: new Image(), jump: new Image(), hurt: new Image(), crouch: new Image(),
-      e1: new Image(), e2: new Image(),
+      e1: new Image(), e2: new Image(), e1Hurt: new Image(), e2Hurt: new Image(),
       bg1: new Image(), bg2: new Image(), bg3: new Image(),
-      ground: new Image(), p1: new Image(), p2: new Image(), p3: new Image(),
+      street: new Image(), p1: new Image(), p2: new Image(), p3: new Image(),
     };
     imgs.idle.src   = "assets/runner/koko-idle.png?v=2";
     imgs.run.src    = "assets/runner/koko-run.png?v=3";
@@ -494,10 +500,12 @@
     imgs.crouch.src = "assets/runner/koko-crouch.png?v=1";
     imgs.e1.src     = "assets/runner/enemy1-walk.png?v=1";
     imgs.e2.src     = "assets/runner/enemy2-walk.png?v=1";
+    imgs.e1Hurt.src = "assets/runner/enemy1-hurt.png?v=1";
+    imgs.e2Hurt.src = "assets/runner/enemy2-hurt.png?v=1";
     imgs.bg1.src    = "assets/runner/bg-1.webp?v=2";
     imgs.bg2.src    = "assets/runner/bg-2.webp?v=2";
     imgs.bg3.src    = "assets/runner/bg-3.webp?v=2";
-    imgs.ground.src = "assets/runner/ground-tile.png?v=1";
+    imgs.street.src = "assets/runner/street-ground.webp?v=1";
     imgs.p1.src     = "assets/runner/plat-1.png?v=1";
     imgs.p2.src     = "assets/runner/plat-2.png?v=1";
     imgs.p3.src     = "assets/runner/plat-3.png?v=1";
@@ -505,9 +513,9 @@
     const platTiles = [imgs.p1, imgs.p2, imgs.p3];
 
     const LEVELS = [
-      { name: "Patio",   length: 2200, bgOffset: 0, enemySpeed: 1.5, density: 1.0 },
-      { name: "Terraza", length: 2800, bgOffset: 1, enemySpeed: 1.95, density: 1.25 },
-      { name: "Azotea",  length: 3400, bgOffset: 2, enemySpeed: 2.35, density: 1.5 },
+      { name: "Calle",      theme: "street",  length: 2400, enemySpeed: 1.45, density: 1.0 },
+      { name: "Aeropuerto", theme: "airport", length: 2800, enemySpeed: 1.85, density: 1.2 },
+      { name: "México",     theme: "mexico",  length: 3400, enemySpeed: 2.2,  density: 1.4 },
     ];
     let curLevel = 0;
 
@@ -516,13 +524,14 @@
       x: 120, y: 0, vx: 0, vy: 0,
       w: 32, h: 64, standH: 64, crouchH: 44,
       onGround: true, facing: 1, crouching: false, crouchT: 0, dropT: 0,
+      hasWeapon: false, fireCd: 0, invulnT: 0,
     };
 
     const keys = { left: false, right: false, down: false, jumpHeld: false };
-    let platforms = [], enemies = [], pops = [];
-    let camX = 0, maxWorldX = 0, bonusScore = 0, sc = 0, goalX = 2200;
+    let platforms = [], enemies = [], pops = [], coins = [], blocks = [], powerups = [], bullets = [], sparks = [], props = [];
+    let camX = 0, maxWorldX = 0, bonusScore = 0, sc = 0, coinCount = 0, goalX = 2400;
     let mode = "menu"; // "menu" | "play" | "gameover" | "win"
-    let animT = 0, enemyAnimT = 0, hitT = 0, hurtAnim = 0;
+    let animT = 0, enemyAnimT = 0, hitT = 0, hurtAnim = 0, worldT = 0, demoT = 0;
     let jumpBuf = 0, coyote = 0, raf = null, lastTs = 0, renderAcc = 0, simAcc = 0;
 
     const FRAME_MS = 1000 / 60;
@@ -542,7 +551,6 @@
       dw = (SPR.fw * physScale) / dpr;
       runDw = (runFw * physScale) / dpr;
       hurtDw = (hurtFw * physScale) / dpr;
-      // Tighter, fairer player hitbox aligned to opaque body
       p.w = Math.round(dw * 0.44);
       p.standH = Math.round(dh * 0.66);
       p.crouchH = Math.round(dh * 0.46);
@@ -553,6 +561,20 @@
     }
     resize();
 
+    function syncWeaponHud() {
+      weaponEl.classList.toggle("hidden", !p.hasWeapon);
+      const fireBtn = overlay.querySelector(".runner-pad-fire");
+      if (fireBtn) fireBtn.classList.toggle("is-armed", p.hasWeapon);
+    }
+
+    function spawnSparks(x, y, color, count) {
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const sp = 1.6 + Math.random() * 3.8;
+        sparks.push({ x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 1.2, life: 1.0, color });
+      }
+    }
+
     function buildLevel(idx) {
       curLevel = idx;
       const lv = LEVELS[idx];
@@ -561,41 +583,91 @@
       platforms = [];
       enemies = [];
       pops = [];
+      coins = [];
+      blocks = [];
+      powerups = [];
+      bullets = [];
+      sparks = [];
+      props = [];
 
-      // Deterministic pseudo-random per level so each of the 3 levels feels handcrafted & repeatable
       let seed = (idx + 1) * 9301 + 49297;
       const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
 
-      let x = 380;
+      // Safe-zone starter coins + first '?' block right after safe start so power-up is easy to discover
+      coins.push({ x: 300, y: GROUND_Y - Math.round(dh * 0.45), collected: false });
+      coins.push({ x: 350, y: GROUND_Y - Math.round(dh * 0.58), collected: false });
+      coins.push({ x: 400, y: GROUND_Y - Math.round(dh * 0.45), collected: false });
+      blocks.push({
+        x: 430, y: GROUND_Y - Math.round(dh * 1.15), size: 34,
+        used: false, bumpY: 0, reward: "weapon",
+      });
+
+      // Decorative placeholder props along entire level
+      const propTypes = lv.theme === "airport"
+        ? ["cart", "sign", "pylon"]
+        : lv.theme === "mexico"
+        ? ["cactus", "pot", "awning", "papel"]
+        : ["lamp", "hydrant", "cone", "trash"];
+      for (let px = 190; px < goalX - 160; px += 220 + Math.round(rnd() * 140)) {
+        props.push({ x: px, type: propTypes[Math.floor(rnd() * propTypes.length)] });
+      }
+
+      // Main level platforms, enemies, coins & '?' blocks (strictly after SAFE_ZONE_X)
+      let x = SAFE_ZONE_X + 10;
       let tileIdx = 0;
+      let blockCount = 1;
       while (x < goalX - 240) {
         const pw = Math.round(135 + rnd() * 75);
-        const lowY = GROUND_Y - Math.round(dh * (0.86 + rnd() * 0.22));
+        const lowY = GROUND_Y - Math.round(dh * (0.86 + rnd() * 0.2));
         platforms.push({ x, y: lowY, w: pw, h: 28, tile: tileIdx % 3 });
         tileIdx++;
 
-        // Secondary high platform on levels 2-3 or occasionally on level 1
+        // Coin arc above platform
+        const cCount = 3;
+        for (let ci = 0; ci < cCount; ci++) {
+          coins.push({
+            x: x + 28 + ci * Math.max(28, (pw - 56) / Math.max(1, cCount - 1)),
+            y: lowY - 38 - (ci === 1 ? 14 : 0),
+            collected: false,
+          });
+        }
+
+        // Occasional '?' block between platforms
+        if (rnd() < 0.48 && x + pw + 75 < goalX - 240) {
+          blocks.push({
+            x: x + pw + 44,
+            y: GROUND_Y - Math.round(dh * (1.05 + rnd() * 0.16)),
+            size: 34,
+            used: false,
+            bumpY: 0,
+            reward: (blockCount % 3 === 0) ? "weapon" : "coin",
+          });
+          blockCount++;
+        }
+
+        // Secondary elevated platform
         if (rnd() < (0.38 + idx * 0.16)) {
           const pw2 = Math.round(115 + rnd() * 55);
-          const x2 = x + pw + Math.round(60 + rnd() * 70);
-          const highY = lowY - Math.round(dh * (0.62 + rnd() * 0.18));
+          const x2 = x + pw + Math.round(70 + rnd() * 70);
+          const highY = lowY - Math.round(dh * (0.62 + rnd() * 0.16));
           if (highY > 105 && x2 + pw2 < goalX - 180) {
             platforms.push({ x: x2, y: highY, w: pw2, h: 28, tile: tileIdx % 3 });
             tileIdx++;
+            coins.push({ x: x2 + pw2 / 2, y: highY - 36, collected: false });
           }
         }
 
-        // Ground patrolling enemy
+        // Ground patrolling enemy (clamped outside SAFE_ZONE_X)
         if (rnd() < 0.78) {
           const kind = rnd() < 0.5 ? 0 : 1;
           const ew = Math.round(runDw * (kind === 0 ? 0.44 : 0.34));
           const eh = Math.round(dh * (kind === 0 ? 0.36 : 0.48));
-          const ex = x + Math.round(rnd() * 90);
+          const ex = Math.max(SAFE_ZONE_X + 60, x + Math.round(rnd() * 90));
           enemies.push({
             x: ex, y: GROUND_Y - eh, w: ew, h: eh, kind,
             vx: -lv.enemySpeed * (0.9 + rnd() * 0.25),
-            minX: Math.max(240, ex - 190), maxX: Math.min(goalX - 120, ex + 190),
-            alive: true,
+            minX: Math.max(SAFE_ZONE_X - 40, ex - 180), maxX: Math.min(goalX - 120, ex + 190),
+            alive: true, dying: false, hurtT: 0, knockDir: 1,
           });
         }
 
@@ -608,7 +680,7 @@
             x: x + pw / 2 - ew / 2, y: lowY - eh, w: ew, h: eh, kind,
             vx: -lv.enemySpeed * 0.75,
             minX: x + 6, maxX: x + pw - ew - 6,
-            alive: true,
+            alive: true, dying: false, hurtT: 0, knockDir: 1,
           });
         }
 
@@ -619,7 +691,8 @@
       maxWorldX = 0;
       bonusScore = 0;
       sc = 0;
-      p.x = Math.round(Math.max(76, W * 0.14));
+      coinCount = 0;
+      p.x = Math.round(Math.max(76, W * 0.11));
       p.h = p.standH;
       p.y = GROUND_Y - p.h;
       p.vx = 0;
@@ -629,11 +702,20 @@
       p.crouchT = 0;
       p.dropT = 0;
       p.onGround = true;
+      p.hasWeapon = false;
+      p.fireCd = 0;
+      p.invulnT = 90;
+      coinsEl.textContent = "● 0";
       scoreEl.textContent = "SCORE: 0";
+      syncWeaponHud();
     }
 
     function showMenu(state, title, sub, btnLabel) {
       mode = state;
+      if (state === "menu") {
+        demoT = 0;
+        buildLevel(0);
+      }
       menuTitle.textContent = title;
       menuSub.textContent = sub;
       playBtn.textContent = btnLabel;
@@ -653,87 +735,402 @@
       raf = requestAnimationFrame(loop);
     }
 
+    function fireWeapon() {
+      if (!p.hasWeapon || p.fireCd > 0) return;
+      p.fireCd = 16;
+      const bx = p.facing > 0 ? p.x + p.w + 4 : p.x - 16;
+      const by = p.y + p.h * 0.44;
+      bullets.push({ x: bx, y: by, vx: p.facing * 12, life: 70 });
+      spawnSparks(bx, by, "#c6ff00", 5);
+    }
+
     function drawBackground() {
+      const lv = LEVELS[curLevel];
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
-      // Sky base above the ground line
-      const skyGrad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
-      skyGrad.addColorStop(0, "#0b1110");
-      skyGrad.addColorStop(1, "#141d19");
-      ctx.fillStyle = skyGrad;
-      ctx.fillRect(0, 0, W, GROUND_Y);
 
-      const ready = bgList.every(b => b && b.complete && b.naturalWidth > 0);
-      if (ready) {
-        // Pull panorama slightly further back & anchor its bottom edge right at GROUND_Y
-        const drawH = Math.round(GROUND_Y * 0.94);
-        const bgTop = GROUND_Y - drawH;
-        const aspect = bgList[0].naturalWidth / bgList[0].naturalHeight;
-        const tileW = Math.round(drawH * aspect);
-        const stripW = tileW * bgList.length;
-        const startOff = LEVELS[curLevel].bgOffset * tileW;
-        const scroll = ((startOff + camX * 0.22) % stripW + stripW) % stripW;
-        const firstIdx = Math.floor(scroll / tileW);
-        let drawX = -(scroll - firstIdx * tileW);
-        let idx = firstIdx % bgList.length;
-        while (drawX < W + 2) {
-          ctx.drawImage(bgList[idx], Math.floor(drawX), bgTop, tileW + 1, drawH);
-          drawX += tileW;
-          idx = (idx + 1) % bgList.length;
+      if (lv.theme === "street") {
+        // All 3 panoramic backgrounds belong to Level 1 simultaneously
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+        skyGrad.addColorStop(0, "#0b1110");
+        skyGrad.addColorStop(1, "#141d19");
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, W, GROUND_Y);
+
+        const ready = bgList.every(b => b && b.complete && b.naturalWidth > 0);
+        if (ready) {
+          const drawH = Math.round(GROUND_Y * 0.94);
+          const bgTop = GROUND_Y - drawH;
+          const aspect = bgList[0].naturalWidth / bgList[0].naturalHeight;
+          const tileW = Math.round(drawH * aspect);
+          const stripW = tileW * bgList.length;
+          const scroll = ((camX * 0.22) % stripW + stripW) % stripW;
+          const firstIdx = Math.floor(scroll / tileW);
+          let drawX = -(scroll - firstIdx * tileW);
+          let idx = firstIdx % bgList.length;
+          while (drawX < W + 2) {
+            ctx.drawImage(bgList[idx], Math.floor(drawX), bgTop, tileW + 1, drawH);
+            drawX += tileW;
+            idx = (idx + 1) % bgList.length;
+          }
+          ctx.fillStyle = "rgba(8, 12, 10, 0.22)";
+          ctx.fillRect(0, bgTop, W, drawH);
         }
-        ctx.fillStyle = "rgba(8, 12, 10, 0.24)";
-        ctx.fillRect(0, bgTop, W, drawH);
+      } else if (lv.theme === "airport") {
+        // Level 2 placeholder: Aeropuerto (pure shapes)
+        const sky = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+        sky.addColorStop(0, "#102133");
+        sky.addColorStop(1, "#2a475e");
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, W, GROUND_Y);
+
+        // Distant hangars & control tower
+        const off = -((camX * 0.18) % 620);
+        for (let tx = off - 620; tx < W + 620; tx += 620) {
+          ctx.fillStyle = "#192d40";
+          ctx.fillRect(tx + 40, GROUND_Y - 120, 260, 120);
+          ctx.beginPath();
+          ctx.arc(tx + 170, GROUND_Y - 120, 130, Math.PI, 0);
+          ctx.fill();
+          // Terminal glass strip
+          ctx.fillStyle = "rgba(120, 210, 255, 0.35)";
+          ctx.fillRect(tx + 70, GROUND_Y - 78, 200, 26);
+          // Control tower
+          ctx.fillStyle = "#1e364c";
+          ctx.fillRect(tx + 420, GROUND_Y - 240, 34, 240);
+          ctx.fillStyle = "#2b4d68";
+          ctx.fillRect(tx + 392, GROUND_Y - 280, 90, 44);
+          ctx.fillStyle = "rgba(190, 235, 255, 0.45)";
+          ctx.fillRect(tx + 400, GROUND_Y - 270, 74, 18);
+          // Blinking beacon
+          if (Math.floor(worldT / 25) % 2 === 0) {
+            ctx.fillStyle = "#ff5b5b";
+            ctx.beginPath();
+            ctx.arc(tx + 437, GROUND_Y - 292, 5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          // Silhouette plane
+          ctx.fillStyle = "rgba(220, 238, 255, 0.18)";
+          ctx.fillRect(tx + 290, 90, 90, 10);
+          ctx.fillRect(tx + 318, 76, 18, 38);
+          ctx.fillRect(tx + 365, 76, 10, 18);
+        }
+      } else {
+        // Level 3 placeholder: México (pure shapes)
+        const sky = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+        sky.addColorStop(0, "#24112e");
+        sky.addColorStop(0.55, "#6b2d47");
+        sky.addColorStop(1, "#c86d42");
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, W, GROUND_Y);
+
+        // Warm sun
+        ctx.fillStyle = "rgba(255, 214, 110, 0.35)";
+        ctx.beginPath();
+        ctx.arc(W * 0.72, GROUND_Y * 0.36, 78, 0, Math.PI * 2);
+        ctx.fill();
+
+        const off = -((camX * 0.16) % 720);
+        for (let tx = off - 720; tx < W + 720; tx += 720) {
+          // Distant volcano silhouette
+          ctx.fillStyle = "#3f1d32";
+          ctx.beginPath();
+          ctx.moveTo(tx + 20, GROUND_Y);
+          ctx.lineTo(tx + 170, GROUND_Y - 220);
+          ctx.lineTo(tx + 330, GROUND_Y);
+          ctx.closePath();
+          ctx.fill();
+          // Snow cap
+          ctx.fillStyle = "rgba(255, 235, 220, 0.28)";
+          ctx.beginPath();
+          ctx.moveTo(tx + 170, GROUND_Y - 220);
+          ctx.lineTo(tx + 128, GROUND_Y - 158);
+          ctx.lineTo(tx + 212, GROUND_Y - 158);
+          ctx.closePath();
+          ctx.fill();
+          // Stepped pyramid silhouette
+          ctx.fillStyle = "#522536";
+          ctx.fillRect(tx + 410, GROUND_Y - 52, 220, 52);
+          ctx.fillRect(tx + 440, GROUND_Y - 98, 160, 46);
+          ctx.fillRect(tx + 470, GROUND_Y - 140, 100, 42);
+          ctx.fillRect(tx + 494, GROUND_Y - 166, 52, 26);
+        }
       }
     }
 
+    function drawProps() {
+      const lv = LEVELS[curLevel];
+      for (let i = 0; i < props.length; i++) {
+        const pr = props[i];
+        const sx = Math.round(pr.x - camX);
+        if (sx < -120 || sx > W + 120) continue;
+        if (pr.type === "lamp") {
+          ctx.fillStyle = "rgba(26, 36, 32, 0.9)";
+          ctx.fillRect(sx, GROUND_Y - 128, 6, 128);
+          ctx.fillRect(sx - 10, GROUND_Y - 128, 28, 6);
+          ctx.fillStyle = "rgba(255, 230, 140, 0.55)";
+          ctx.fillRect(sx + 8, GROUND_Y - 122, 12, 8);
+        } else if (pr.type === "hydrant") {
+          ctx.fillStyle = "rgba(198, 62, 62, 0.8)";
+          ctx.fillRect(sx, GROUND_Y - 28, 14, 28);
+          ctx.fillRect(sx - 3, GROUND_Y - 22, 20, 6);
+          ctx.fillRect(sx + 2, GROUND_Y - 33, 10, 5);
+        } else if (pr.type === "cone") {
+          ctx.fillStyle = "rgba(255, 138, 40, 0.85)";
+          ctx.beginPath();
+          ctx.moveTo(sx + 10, GROUND_Y - 24);
+          ctx.lineTo(sx + 20, GROUND_Y);
+          ctx.lineTo(sx, GROUND_Y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = "rgba(255,255,255,0.85)";
+          ctx.fillRect(sx + 6, GROUND_Y - 11, 8, 4);
+        } else if (pr.type === "trash") {
+          ctx.fillStyle = "rgba(58, 72, 68, 0.85)";
+          ctx.fillRect(sx, GROUND_Y - 34, 22, 34);
+          ctx.fillStyle = "rgba(88, 104, 98, 0.9)";
+          ctx.fillRect(sx - 2, GROUND_Y - 38, 26, 5);
+        } else if (pr.type === "cart") {
+          ctx.fillStyle = "#8aa2b8";
+          ctx.fillRect(sx, GROUND_Y - 16, 40, 6);
+          ctx.fillRect(sx + 34, GROUND_Y - 46, 5, 30);
+          ctx.fillStyle = "#d96b43";
+          ctx.fillRect(sx + 4, GROUND_Y - 32, 20, 16);
+          ctx.fillStyle = "#2b4d68";
+          ctx.fillRect(sx + 10, GROUND_Y - 44, 18, 12);
+        } else if (pr.type === "sign") {
+          ctx.fillStyle = "#5c7084";
+          ctx.fillRect(sx + 12, GROUND_Y - 78, 4, 78);
+          ctx.fillStyle = "#ffd15c";
+          ctx.fillRect(sx - 10, GROUND_Y - 94, 48, 22);
+          ctx.fillStyle = "#182430";
+          ctx.font = '700 9px "IBM Plex Mono", monospace';
+          ctx.fillText("GATE", sx + 1, GROUND_Y - 80);
+        } else if (pr.type === "pylon") {
+          ctx.fillStyle = "#ffae33";
+          ctx.fillRect(sx, GROUND_Y - 26, 12, 26);
+          ctx.fillStyle = "#1a2836";
+          ctx.fillRect(sx, GROUND_Y - 16, 12, 5);
+        } else if (pr.type === "cactus") {
+          ctx.fillStyle = "#3f7d58";
+          ctx.fillRect(sx + 10, GROUND_Y - 56, 12, 56);
+          ctx.fillRect(sx, GROUND_Y - 38, 10, 8);
+          ctx.fillRect(sx, GROUND_Y - 50, 8, 14);
+          ctx.fillRect(sx + 22, GROUND_Y - 30, 10, 8);
+          ctx.fillRect(sx + 24, GROUND_Y - 46, 8, 18);
+        } else if (pr.type === "pot") {
+          ctx.fillStyle = "#c85f3c";
+          ctx.fillRect(sx, GROUND_Y - 24, 24, 24);
+          ctx.fillStyle = "#a14628";
+          ctx.fillRect(sx - 3, GROUND_Y - 28, 30, 6);
+        } else if (pr.type === "awning") {
+          ctx.fillStyle = "#5b3b2c";
+          ctx.fillRect(sx, GROUND_Y - 68, 5, 68);
+          ctx.fillRect(sx + 58, GROUND_Y - 68, 5, 68);
+          for (let ai = 0; ai < 4; ai++) {
+            ctx.fillStyle = ai % 2 === 0 ? "#e83f6f" : "#fff1d0";
+            ctx.fillRect(sx - 4 + ai * 18, GROUND_Y - 78, 18, 14);
+          }
+        } else if (pr.type === "papel") {
+          const colors = ["#ff4d6d", "#ffd166", "#06d6a0", "#4cc9f0", "#c77dff"];
+          const py = GROUND_Y - Math.round(dh * 1.9);
+          ctx.strokeStyle = "rgba(255,255,255,0.4)";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(sx - 30, py);
+          ctx.lineTo(sx + 70, py);
+          ctx.stroke();
+          for (let bi = 0; bi < 5; bi++) {
+            ctx.fillStyle = colors[(bi + i) % colors.length];
+            ctx.fillRect(sx - 24 + bi * 18, py + 1, 14, 16);
+          }
+        }
+      }
+      void lv;
+    }
+
     function drawGroundAndPlatforms() {
+      const lv = LEVELS[curLevel];
       ctx.imageSmoothingEnabled = false;
-      // Floor base fill
-      ctx.fillStyle = "#0b0f0d";
-      ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
-      // Tiled prototype ground texture starting at GROUND_Y
-      if (imgs.ground.complete && imgs.ground.naturalWidth > 0) {
-        const gScale = Math.max(2, Math.round((H - GROUND_Y) / 96) + 1);
-        const gw = imgs.ground.naturalWidth * gScale;
-        const gh = imgs.ground.naturalHeight * gScale;
-        const off = ((Math.floor(camX) % gw) + gw) % gw;
-        for (let tx = -off; tx < W + gw; tx += gw) {
-          ctx.drawImage(imgs.ground, Math.floor(tx), GROUND_Y, gw, Math.min(gh, H - GROUND_Y + 4));
+
+      // Ground strip
+      if (lv.theme === "street") {
+        ctx.fillStyle = "#16181a";
+        ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+        if (imgs.street.complete && imgs.street.naturalWidth > 0) {
+          const gh = Math.max(76, Math.min(130, H - GROUND_Y));
+          const gw = Math.round(gh * (imgs.street.naturalWidth / imgs.street.naturalHeight));
+          const off = ((Math.floor(camX) % gw) + gw) % gw;
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "medium";
+          for (let tx = -off; tx < W + gw; tx += gw) {
+            ctx.drawImage(imgs.street, Math.floor(tx), GROUND_Y, gw + 1, gh);
+          }
+          ctx.imageSmoothingEnabled = false;
+        } else {
+          ctx.fillStyle = "#2b3033";
+          ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+        }
+      } else if (lv.theme === "airport") {
+        // Runway tarmac placeholder
+        ctx.fillStyle = "#212a34";
+        ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+        ctx.fillStyle = "#485869";
+        ctx.fillRect(0, GROUND_Y, W, 6);
+        const dashOff = -((Math.floor(camX)) % 96);
+        ctx.fillStyle = "#ffd15c";
+        for (let tx = dashOff - 96; tx < W + 96; tx += 96) {
+          ctx.fillRect(tx, GROUND_Y + 34, 48, 8);
         }
       } else {
-        ctx.fillStyle = "#c6ff00";
-        ctx.fillRect(0, GROUND_Y, W, 4);
+        // México terracotta cobblestone placeholder
+        ctx.fillStyle = "#6e3226";
+        ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+        ctx.fillStyle = "#c46b45";
+        ctx.fillRect(0, GROUND_Y, W, 8);
+        const brickOff = -((Math.floor(camX)) % 64);
+        ctx.strokeStyle = "rgba(38, 14, 10, 0.45)";
+        ctx.lineWidth = 2;
+        for (let tx = brickOff - 64; tx < W + 64; tx += 64) {
+          ctx.strokeRect(tx, GROUND_Y + 12, 60, 22);
+          ctx.strokeRect(tx + 30, GROUND_Y + 36, 60, 22);
+        }
       }
 
-      // Platforms using extracted prototype tiles
+      // Safe zone indicator strip at start of level
+      const szEnd = Math.round(SAFE_ZONE_X - camX);
+      if (szEnd > 0) {
+        ctx.save();
+        ctx.fillStyle = "rgba(198, 255, 0, 0.16)";
+        ctx.fillRect(0, GROUND_Y - 4, Math.min(W, szEnd), 4);
+        ctx.font = '700 10px "IBM Plex Mono", monospace';
+        ctx.fillStyle = "rgba(198, 255, 0, 0.72)";
+        ctx.fillText("ZONA SEGURA", Math.max(12, Math.round(90 - camX)), GROUND_Y + 22);
+        ctx.restore();
+      }
+
+      // Floating platforms: plat-1/2/3 ONLY for Level 1, themed shapes for L2/L3
       for (let i = 0; i < platforms.length; i++) {
         const pl = platforms[i];
         const sx = Math.round(pl.x - camX);
         if (sx + pl.w < -40 || sx > W + 40) continue;
-        const tImg = platTiles[pl.tile];
-        if (tImg && tImg.complete && tImg.naturalWidth > 0) {
-          ctx.drawImage(tImg, sx, pl.y - 2, pl.w, Math.round(pl.w * tImg.naturalHeight / tImg.naturalWidth));
-        } else {
-          ctx.fillStyle = "rgba(14, 19, 17, 0.94)";
-          ctx.fillRect(sx, pl.y, pl.w, pl.h);
-          ctx.fillStyle = "#c6ff00";
+        if (lv.theme === "street") {
+          const tImg = platTiles[pl.tile];
+          if (tImg && tImg.complete && tImg.naturalWidth > 0) {
+            ctx.drawImage(tImg, sx, pl.y - 2, pl.w, Math.round(pl.w * tImg.naturalHeight / tImg.naturalWidth));
+          } else {
+            ctx.fillStyle = "rgba(14, 19, 17, 0.94)";
+            ctx.fillRect(sx, pl.y, pl.w, pl.h);
+            ctx.fillStyle = "#c6ff00";
+            ctx.fillRect(sx, pl.y, pl.w, 4);
+          }
+        } else if (lv.theme === "airport") {
+          ctx.fillStyle = "#4f6275";
+          ctx.fillRect(sx, pl.y, pl.w, 22);
+          ctx.fillStyle = "#79d2ff";
           ctx.fillRect(sx, pl.y, pl.w, 4);
+          ctx.fillStyle = "#2b3946";
+          ctx.fillRect(sx + 8, pl.y + 10, pl.w - 16, 4);
+        } else {
+          const colors = ["#e83f6f", "#06d6a0", "#ff9f1c"];
+          ctx.fillStyle = "#3a1e2e";
+          ctx.fillRect(sx, pl.y, pl.w, 22);
+          ctx.fillStyle = colors[pl.tile % 3];
+          ctx.fillRect(sx, pl.y, pl.w, 6);
         }
       }
 
-      // Goal flag / portal at end of level
+      // '?' placeholder blocks
+      for (let i = 0; i < blocks.length; i++) {
+        const b = blocks[i];
+        const sx = Math.round(b.x - camX);
+        if (sx + b.size < -20 || sx > W + 20) continue;
+        const by = Math.round(b.y + b.bumpY);
+        ctx.fillStyle = b.used ? "#4a4f4c" : "#ffb703";
+        ctx.fillRect(sx, by, b.size, b.size);
+        ctx.strokeStyle = b.used ? "#232624" : "#fff3b0";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(sx + 1, by + 1, b.size - 2, b.size - 2);
+        ctx.fillStyle = b.used ? "#9aa39e" : "#1a1400";
+        ctx.font = '800 18px "IBM Plex Mono", monospace';
+        ctx.textAlign = "center";
+        ctx.fillText(b.used ? "·" : "?", sx + b.size / 2, by + b.size - 10);
+        ctx.textAlign = "start";
+      }
+
+      // Goal flag & portal arch placeholder
       const gx = Math.round(goalX - camX);
-      if (gx > -60 && gx < W + 60) {
+      if (gx > -80 && gx < W + 80) {
+        const poleH = Math.round(dh * 1.55);
+        ctx.fillStyle = "rgba(198, 255, 0, 0.16)";
+        ctx.fillRect(gx - 18, GROUND_Y - Math.round(dh * 1.1), 42, Math.round(dh * 1.1));
         ctx.fillStyle = "#f4f7f5";
-        ctx.fillRect(gx, GROUND_Y - Math.round(dh * 1.45), 6, Math.round(dh * 1.45));
+        ctx.fillRect(gx, GROUND_Y - poleH, 6, poleH);
         ctx.fillStyle = "#c6ff00";
         ctx.beginPath();
-        ctx.moveTo(gx + 6, GROUND_Y - Math.round(dh * 1.45));
-        ctx.lineTo(gx + 54, GROUND_Y - Math.round(dh * 1.26));
-        ctx.lineTo(gx + 6, GROUND_Y - Math.round(dh * 1.07));
+        ctx.moveTo(gx + 6, GROUND_Y - poleH);
+        ctx.lineTo(gx + 56, GROUND_Y - poleH + 22);
+        ctx.lineTo(gx + 6, GROUND_Y - poleH + 44);
         ctx.closePath();
         ctx.fill();
       }
+    }
+
+    function drawCollectiblesAndProjectiles() {
+      // Coins
+      for (let i = 0; i < coins.length; i++) {
+        const cn = coins[i];
+        if (cn.collected) continue;
+        const sx = Math.round(cn.x - camX);
+        if (sx < -20 || sx > W + 20) continue;
+        const bob = Math.sin(worldT * 0.08 + i * 0.7) * 4;
+        ctx.fillStyle = "#ffd166";
+        ctx.beginPath();
+        ctx.arc(sx, Math.round(cn.y + bob), 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#fff4c2";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      // Power-ups ("hongo" placeholder)
+      for (let i = 0; i < powerups.length; i++) {
+        const pu = powerups[i];
+        if (!pu.alive) continue;
+        const sx = Math.round(pu.x - camX);
+        if (sx < -30 || sx > W + 30) continue;
+        // Stem
+        ctx.fillStyle = "#f4f1de";
+        ctx.fillRect(sx + 6, Math.round(pu.y + 12), 14, 14);
+        // Cap
+        ctx.fillStyle = "#c6ff00";
+        ctx.beginPath();
+        ctx.arc(sx + 13, Math.round(pu.y + 13), 13, Math.PI, 0);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(sx + 7, Math.round(pu.y + 5), 4, 4);
+        ctx.fillRect(sx + 16, Math.round(pu.y + 7), 4, 4);
+      }
+
+      // Projectiles
+      for (let i = 0; i < bullets.length; i++) {
+        const bl = bullets[i];
+        const sx = Math.round(bl.x - camX);
+        if (sx < -20 || sx > W + 20) continue;
+        ctx.fillStyle = "#c6ff00";
+        ctx.fillRect(sx - 6, Math.round(bl.y - 4), 14, 8);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(sx - 2, Math.round(bl.y - 2), 6, 4);
+      }
+
+      // Sparks
+      for (let i = 0; i < sparks.length; i++) {
+        const sp = sparks[i];
+        ctx.globalAlpha = Math.max(0, sp.life);
+        ctx.fillStyle = sp.color;
+        ctx.fillRect(Math.round(sp.x - camX), Math.round(sp.y), 4, 4);
+      }
+      ctx.globalAlpha = 1;
     }
 
     function drawSpriteMirrored(img, sx, sy, sw, sh, dx, dy, drawW, drawH, flipX) {
@@ -757,14 +1154,30 @@
         if (!en.alive) continue;
         const sx = en.x - camX;
         if (sx + runDw < -40 || sx - runDw > W + 40) continue;
-        const eImg = en.kind === 1 ? imgs.e2 : imgs.e1;
-        if (eImg.complete && eImg.naturalWidth > 0) {
-          const ex = Math.round((sx + en.w / 2 - runDw / 2) * dpr) / dpr;
-          const ey = Math.round((en.y + en.h - dh) * dpr) / dpr + pxStep;
-          drawSpriteMirrored(eImg, eFrame * runFw, 0, runFw, SPR.fh, ex, ey, runDw, dh, en.vx > 0);
+        if (en.dying) {
+          const hImg = en.kind === 1 ? imgs.e2Hurt : imgs.e1Hurt;
+          const hf = Math.min(SPR.nf - 1, Math.floor(en.hurtT * SPR.nf));
+          const hop = -Math.sin(Math.min(1, en.hurtT) * Math.PI) * 18;
+          ctx.globalAlpha = Math.max(0, 1 - Math.max(0, en.hurtT - 0.55) / 0.45);
+          if (hImg.complete && hImg.naturalWidth > 0) {
+            const ex = Math.round((sx + en.w / 2 - runDw / 2) * dpr) / dpr;
+            const ey = Math.round((en.y + en.h - dh + hop) * dpr) / dpr + pxStep;
+            drawSpriteMirrored(hImg, hf * runFw, 0, runFw, SPR.fh, ex, ey, runDw, dh, en.knockDir > 0);
+          } else {
+            ctx.fillStyle = "#ff5b5b";
+            ctx.fillRect(Math.round(sx), Math.round(en.y + hop), en.w, en.h);
+          }
+          ctx.globalAlpha = 1;
         } else {
-          ctx.fillStyle = "#00e5d1";
-          ctx.fillRect(Math.round(sx), Math.round(en.y), en.w, en.h);
+          const eImg = en.kind === 1 ? imgs.e2 : imgs.e1;
+          if (eImg.complete && eImg.naturalWidth > 0) {
+            const ex = Math.round((sx + en.w / 2 - runDw / 2) * dpr) / dpr;
+            const ey = Math.round((en.y + en.h - dh) * dpr) / dpr + pxStep;
+            drawSpriteMirrored(eImg, eFrame * runFw, 0, runFw, SPR.fh, ex, ey, runDw, dh, en.vx > 0);
+          } else {
+            ctx.fillStyle = "#00e5d1";
+            ctx.fillRect(Math.round(sx), Math.round(en.y), en.w, en.h);
+          }
         }
       }
     }
@@ -803,6 +1216,10 @@
         frame = Math.floor(animT) % SPR.nf;
       }
 
+      if (p.invulnT > 0 && mode === "play" && Math.floor(p.invulnT / 5) % 2 === 0) {
+        ctx.globalAlpha = 0.55;
+      }
+
       if (img.complete && img.naturalWidth > 0) {
         const pxStep = dh / SPR.fh;
         let offX = 0, offY = 0;
@@ -818,12 +1235,22 @@
         const dx = Math.round((screenX + p.w / 2 - drawW / 2) * dpr) / dpr + offX;
         const dy = Math.round((p.y + p.h - dh) * dpr) / dpr + pxStep + offY;
         drawSpriteMirrored(img, frame * fw, 0, fw, SPR.fh, dx, dy, drawW, dh, p.facing < 0);
+
+        // Placeholder weapon blaster indicator when powered up
+        if (p.hasWeapon && state !== "hurt") {
+          const wx = p.facing > 0 ? screenX + p.w + 2 : screenX - 18;
+          const wy = Math.round(p.y + p.h * 0.42);
+          ctx.fillStyle = "#1b2421";
+          ctx.fillRect(wx, wy, 16, 7);
+          ctx.fillStyle = "#c6ff00";
+          ctx.fillRect(p.facing > 0 ? wx + 12 : wx, wy + 1, 4, 5);
+        }
       }
+      ctx.globalAlpha = 1;
     }
 
     const doJump = () => {
       if (keys.down && p.onGround && p.y + p.h < GROUND_Y - 2) {
-        // Drop down through elevated platform
         p.dropT = 14;
         p.y += 4;
         p.onGround = false;
@@ -863,8 +1290,97 @@
     }
     runnerCloseFn = closeGame;
 
+    function killEnemy(en, knockDir, pts, label) {
+      en.dying = true;
+      en.hurtT = 0;
+      en.knockDir = knockDir;
+      bonusScore += pts;
+      pops.push({ x: en.x + en.w / 2, y: en.y, text: label, life: 1.0 });
+      spawnSparks(en.x + en.w / 2, en.y + en.h / 2, "#c6ff00", 8);
+    }
+
+    function stepDemo() {
+      // Short, repeatable attract-mode gameplay preview behind the menu
+      demoT++;
+      if (demoT > 620) {
+        demoT = 0;
+        buildLevel(0);
+      }
+      p.hasWeapon = demoT > 180;
+      const moveVx = 4.2;
+      p.vx = moveVx;
+      p.facing = 1;
+      p.x += p.vx;
+      if (demoT === 95 || demoT === 260 || demoT === 420) {
+        p.vy = -13.5;
+        p.onGround = false;
+      }
+      if ((demoT === 225 || demoT === 360 || demoT === 500) && p.hasWeapon) {
+        fireWeapon();
+      }
+      p.vy = Math.min(18, p.vy + 0.78);
+      p.y += p.vy;
+      if (p.y + p.h >= GROUND_Y) {
+        p.y = GROUND_Y - p.h;
+        p.vy = 0;
+        p.onGround = true;
+      }
+      if (p.fireCd > 0) p.fireCd--;
+      camX += (Math.max(0, p.x - W * 0.28) - camX) * 0.14;
+      animT += 13 / 60;
+      enemyAnimT += 10 / 60;
+
+      for (let i = coins.length - 1; i >= 0; i--) {
+        const cn = coins[i];
+        if (!cn.collected && Math.hypot(p.x + p.w / 2 - cn.x, p.y + p.h / 2 - cn.y) < 34) {
+          cn.collected = true;
+          spawnSparks(cn.x, cn.y, "#ffd166", 6);
+        }
+      }
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const bl = bullets[i];
+        bl.x += bl.vx;
+        bl.life--;
+        let hit = false;
+        for (let j = 0; j < enemies.length; j++) {
+          const en = enemies[j];
+          if (en.alive && !en.dying && bl.x > en.x && bl.x < en.x + en.w && bl.y > en.y && bl.y < en.y + en.h) {
+            killEnemy(en, 1, 0, "+100");
+            hit = true;
+            break;
+          }
+        }
+        if (hit || bl.life <= 0) bullets.splice(i, 1);
+      }
+      for (let i = 0; i < enemies.length; i++) {
+        const en = enemies[i];
+        if (!en.alive) continue;
+        if (en.dying) {
+          en.hurtT += 0.032;
+          en.x += en.knockDir * 1.4;
+          if (en.hurtT >= 1.0) en.alive = false;
+        }
+      }
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        sparks[i].x += sparks[i].vx;
+        sparks[i].y += sparks[i].vy;
+        sparks[i].life -= 0.05;
+        if (sparks[i].life <= 0) sparks.splice(i, 1);
+      }
+      for (let i = pops.length - 1; i >= 0; i--) {
+        pops[i].y -= 0.9;
+        pops[i].life -= 0.03;
+        if (pops[i].life <= 0) pops.splice(i, 1);
+      }
+    }
+
     function stepGame(steps) {
       for (let s = 0; s < steps; s++) {
+        worldT++;
+        if (mode === "menu") {
+          stepDemo();
+          continue;
+        }
         if (mode !== "play") {
           if (mode === "gameover") {
             hurtAnim++;
@@ -878,11 +1394,12 @@
 
         if (jumpBuf > 0) jumpBuf--;
         if (p.dropT > 0) p.dropT--;
+        if (p.fireCd > 0) p.fireCd--;
+        if (p.invulnT > 0) p.invulnT--;
         if (p.onGround) coyote = 5;
         else if (coyote > 0) coyote--;
         if (jumpBuf > 0 && (p.onGround || coyote > 0)) doJump();
 
-        // Crouch state
         const wantCrouch = keys.down && p.onGround;
         if (wantCrouch !== p.crouching) {
           const bottom = p.y + p.h;
@@ -893,7 +1410,6 @@
         }
         if (p.crouching && p.crouchT < 4) p.crouchT += 0.35;
 
-        // Tighter, more responsive Mario-style horizontal acceleration & turnaround
         const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
         const maxVx = p.crouching ? 2.2 : Math.max(5.4, Math.min(7.6, W * 0.0062));
         if (moveDir !== 0) {
@@ -907,14 +1423,44 @@
         }
         p.x = Math.max(24, Math.min(goalX + 40, p.x + p.vx));
 
-        // Variable jump height (short hop if jump released early)
         const prevBottom = p.y + p.h;
+        const prevTop = p.y;
         let gravity = Math.max(0.68, Math.min(0.92, H * 0.00112));
         if (p.vy < 0 && !keys.jumpHeld) gravity *= 1.65;
-        if (p.vy > 0) gravity *= 1.18; // snappier fall feel
+        if (p.vy > 0) gravity *= 1.18;
         p.vy = Math.min(18, p.vy + gravity);
         p.y += p.vy;
         p.onGround = false;
+
+        // '?' block bump from underneath
+        for (let i = 0; i < blocks.length; i++) {
+          const b = blocks[i];
+          if (b.bumpY < 0) b.bumpY = Math.min(0, b.bumpY + 1.5);
+          if (p.x + p.w > b.x + 2 && p.x < b.x + b.size - 2) {
+            if (p.vy < 0 && prevTop >= b.y + b.size - 10 && p.y <= b.y + b.size) {
+              p.y = b.y + b.size;
+              p.vy = 2.0;
+              if (!b.used) {
+                b.used = true;
+                b.bumpY = -10;
+                if (b.reward === "weapon") {
+                  powerups.push({ x: b.x + 4, y: b.y - 28, vx: 1.6, vy: -4.0, alive: true });
+                  pops.push({ x: b.x + b.size / 2, y: b.y - 10, text: "¡HONGO!", life: 1.0 });
+                } else {
+                  coinCount++;
+                  bonusScore += 50;
+                  coinsEl.textContent = "● " + coinCount;
+                  pops.push({ x: b.x + b.size / 2, y: b.y - 10, text: "+50", life: 1.0 });
+                  spawnSparks(b.x + b.size / 2, b.y, "#ffd166", 7);
+                }
+              }
+            } else if (p.vy >= 0 && prevBottom <= b.y + 10 && p.y + p.h >= b.y) {
+              p.y = b.y - p.h;
+              p.vy = 0;
+              p.onGround = true;
+            }
+          }
+        }
 
         if (p.vy >= 0 && p.dropT <= 0) {
           for (let i = 0; i < platforms.length; i++) {
@@ -933,6 +1479,60 @@
           p.y = GROUND_Y - p.h;
           p.vy = 0;
           p.onGround = true;
+        }
+
+        // Coins
+        for (let i = 0; i < coins.length; i++) {
+          const cn = coins[i];
+          if (cn.collected) continue;
+          if (Math.hypot(p.x + p.w / 2 - cn.x, p.y + p.h / 2 - cn.y) < 30) {
+            cn.collected = true;
+            coinCount++;
+            bonusScore += 25;
+            coinsEl.textContent = "● " + coinCount;
+            spawnSparks(cn.x, cn.y, "#ffd166", 5);
+          }
+        }
+
+        // Power-ups ("hongo" placeholder)
+        for (let i = 0; i < powerups.length; i++) {
+          const pu = powerups[i];
+          if (!pu.alive) continue;
+          pu.x += pu.vx;
+          pu.vy = Math.min(12, pu.vy + 0.5);
+          pu.y += pu.vy;
+          if (pu.y + 26 >= GROUND_Y) {
+            pu.y = GROUND_Y - 26;
+            pu.vy = 0;
+          }
+          if (
+            p.x + p.w > pu.x && p.x < pu.x + 26 &&
+            p.y + p.h > pu.y && p.y < pu.y + 26
+          ) {
+            pu.alive = false;
+            p.hasWeapon = true;
+            syncWeaponHud();
+            bonusScore += 150;
+            pops.push({ x: pu.x + 13, y: pu.y, text: "¡ARMA!", life: 1.0 });
+            spawnSparks(pu.x + 13, pu.y + 13, "#c6ff00", 10);
+          }
+        }
+
+        // Projectiles vs enemies
+        for (let i = bullets.length - 1; i >= 0; i--) {
+          const bl = bullets[i];
+          bl.x += bl.vx;
+          bl.life--;
+          let hit = false;
+          for (let j = 0; j < enemies.length; j++) {
+            const en = enemies[j];
+            if (en.alive && !en.dying && bl.x > en.x && bl.x < en.x + en.w && bl.y > en.y && bl.y < en.y + en.h) {
+              killEnemy(en, Math.sign(bl.vx) || 1, 100, "+100");
+              hit = true;
+              break;
+            }
+          }
+          if (hit || bl.life <= 0) bullets.splice(i, 1);
         }
 
         // Camera smoothly follows player forward/backward
@@ -959,7 +1559,6 @@
           break;
         }
 
-        // Sprite cadences
         if (p.onGround) {
           if (Math.abs(p.vx) > 0.6 && !p.crouching) {
             animT += Math.min(16, 12 + Math.abs(p.vx) * 0.5) / 60;
@@ -969,10 +1568,16 @@
         }
         enemyAnimT += Math.min(14, 10 + sc / 500) / 60;
 
-        // Enemy patrol & fair stomp/hurt collisions
+        // Enemy patrol & hurt/stomp collisions
         for (let i = 0; i < enemies.length; i++) {
           const en = enemies[i];
           if (!en.alive) continue;
+          if (en.dying) {
+            en.hurtT += 0.032;
+            en.x += en.knockDir * 1.6;
+            if (en.hurtT >= 1.0) en.alive = false;
+            continue;
+          }
           en.x += en.vx;
           if (en.x < en.minX) { en.x = en.minX; en.vx = Math.abs(en.vx); }
           if (en.x > en.maxX) { en.x = en.maxX; en.vx = -Math.abs(en.vx); }
@@ -986,22 +1591,37 @@
           ) {
             const isStomp = p.vy > 0 && (prevBottom <= en.y + en.h * 0.52);
             if (isStomp) {
-              en.alive = false;
               p.vy = -(Math.max(10.8, Math.min(13.8, H * 0.0175)));
               p.onGround = false;
-              bonusScore += 100;
-              pops.push({ x: en.x + en.w / 2, y: en.y, text: "+100", life: 1.0 });
-            } else {
-              hitT = 1.0;
-              const b = Math.max(sc, Number(localStorage.getItem("koko_runner_best") || 0));
-              localStorage.setItem("koko_runner_best", b);
-              bestEl.textContent = "BEST: " + b;
-              showMenu("gameover", "GAME OVER", `SCORE: ${sc} · Nivel ${curLevel + 1}: ${LEVELS[curLevel].name}`, "REINTENTAR");
-              break;
+              killEnemy(en, p.facing, 100, "+100");
+            } else if (p.invulnT <= 0) {
+              if (p.hasWeapon) {
+                p.hasWeapon = false;
+                syncWeaponHud();
+                p.invulnT = 90;
+                p.vy = -8;
+                p.vx = -p.facing * 5;
+                hitT = 0.45;
+                pops.push({ x: p.x + p.w / 2, y: p.y - 8, text: "¡SIN ARMA!", life: 1.0 });
+                spawnSparks(p.x + p.w / 2, p.y + p.h / 2, "#ff5b5b", 10);
+              } else {
+                hitT = 1.0;
+                const b = Math.max(sc, Number(localStorage.getItem("koko_runner_best") || 0));
+                localStorage.setItem("koko_runner_best", b);
+                bestEl.textContent = "BEST: " + b;
+                showMenu("gameover", "GAME OVER", `SCORE: ${sc} · Nivel ${curLevel + 1}: ${LEVELS[curLevel].name}`, "REINTENTAR");
+                break;
+              }
             }
           }
         }
 
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          sparks[i].x += sparks[i].vx;
+          sparks[i].y += sparks[i].vy;
+          sparks[i].life -= 0.05;
+          if (sparks[i].life <= 0) sparks.splice(i, 1);
+        }
         for (let i = pops.length - 1; i >= 0; i--) {
           pops[i].y -= 0.9;
           pops[i].life -= 0.03;
@@ -1014,7 +1634,9 @@
     function renderFrame() {
       ctx.clearRect(0, 0, W, H);
       drawBackground();
+      drawProps();
       drawGroundAndPlatforms();
+      drawCollectiblesAndProjectiles();
       drawEnemies();
       drawPops();
       if (mode === "gameover") {
@@ -1023,11 +1645,16 @@
           ctx.fillStyle = `rgba(255, 70, 50, ${(hitT * 0.22).toFixed(3)})`;
           ctx.fillRect(0, 0, W, H);
         }
-      } else if (mode === "play") {
+      } else if (mode === "play" || mode === "menu") {
         if (!p.onGround) drawPlayer("jump");
         else if (p.crouching) drawPlayer("crouch");
         else if (Math.abs(p.vx) > 0.6) drawPlayer("run");
         else drawPlayer("idle");
+        if (hitT > 0 && mode === "play") {
+          hitT = Math.max(0, hitT - 0.03);
+          ctx.fillStyle = `rgba(255, 70, 50, ${(hitT * 0.18).toFixed(3)})`;
+          ctx.fillRect(0, 0, W, H);
+        }
       } else {
         drawPlayer("idle");
       }
@@ -1056,6 +1683,9 @@
       if (e.code === "KeyA" || e.code === "ArrowLeft")  { e.preventDefault(); keys.left = true; }
       if (e.code === "KeyD" || e.code === "ArrowRight") { e.preventDefault(); keys.right = true; }
       if (e.code === "KeyS" || e.code === "ArrowDown")  { e.preventDefault(); keys.down = true; }
+      if (e.code === "KeyF" || e.code === "KeyJ" || e.code === "KeyX" || e.code === "ShiftLeft" || e.code === "ShiftRight") {
+        if (mode === "play") { e.preventDefault(); fireWeapon(); }
+      }
       if (e.code === "KeyW" || e.code === "ArrowUp" || e.code === "Space") {
         e.preventDefault();
         keys.jumpHeld = true;
@@ -1093,6 +1723,8 @@
         if (k === "jump") {
           keys.jumpHeld = true;
           if (mode === "play") jump();
+        } else if (k === "fire") {
+          if (mode === "play") fireWeapon();
         } else {
           keys[k] = true;
         }
@@ -1101,7 +1733,7 @@
         e.preventDefault(); e.stopPropagation();
         btn.classList.remove("is-down");
         if (k === "jump") keys.jumpHeld = false;
-        else keys[k] = false;
+        else if (k !== "fire") keys[k] = false;
       };
       btn.addEventListener("pointerdown", down);
       btn.addEventListener("pointerup", up);
