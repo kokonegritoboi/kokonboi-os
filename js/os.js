@@ -445,26 +445,34 @@
     const startBtn = document.getElementById("runner-start");
     const exitBtn = document.getElementById("runner-exit-btn");
 
-    const SPR = { fw: 64, fh: 96, nf: 8 };
+    const SPR = { fw: 48, fh: 76, nf: 8 };
+    const hurtFw = 54;
     const imgs = { idle: new Image(), run: new Image(), jump: new Image(), hurt: new Image() };
-    imgs.idle.src = "assets/runner/koko-idle.png?v=1";
-    imgs.run.src  = "assets/runner/koko-run.png?v=1";
-    imgs.jump.src = "assets/runner/koko-jump.png?v=1";
-    imgs.hurt.src = "assets/runner/koko-hurt.png?v=1";
+    imgs.idle.src = "assets/runner/koko-idle.png?v=2";
+    imgs.run.src  = "assets/runner/koko-run.png?v=2";
+    imgs.jump.src = "assets/runner/koko-jump.png?v=2";
+    imgs.hurt.src = "assets/runner/koko-hurt.png?v=2";
 
-    let W = 0, H = 0, GROUND_Y = 0, dw = 84, dh = 126;
+    let W = 0, H = 0, dpr = 1, GROUND_Y = 0, dw = 96, dh = 152, hurtDw = 108;
     const p = { x: 96, y: 0, vy: 0, w: 40, h: 74, g: 0 };
 
     function resize() {
       W = window.innerWidth;
       H = window.innerHeight;
-      c.width = W;
-      c.height = H;
+      dpr = Math.min(window.devicePixelRatio || 1, 3);
+      c.width = Math.round(W * dpr);
+      c.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       GROUND_Y = Math.round(H * 0.78);
-      dh = Math.round(Math.max(88, Math.min(138, H * 0.21)));
-      dw = Math.round(dh * SPR.fw / SPR.fh);
+      // Lock sprite scale to an exact integer multiple of physical screen pixels
+      // so every 8-bit pixel renders as a crisp 1:1 square on mobile and desktop.
+      const targetPhysH = Math.max(88, Math.min(138, H * 0.21)) * dpr;
+      const physScale = Math.max(1, Math.round(targetPhysH / SPR.fh));
+      dh = (SPR.fh * physScale) / dpr;
+      dw = (SPR.fw * physScale) / dpr;
+      hurtDw = (hurtFw * physScale) / dpr;
       p.w = Math.round(dw * 0.54);
-      p.h = Math.round(dh * 0.62);
+      p.h = Math.round(dh * 0.72);
       p.x = Math.round(Math.max(64, Math.min(180, W * 0.14)));
       const wasOnGround = p.y >= p.g - 1 || p.g === 0;
       p.g = GROUND_Y - p.h;
@@ -492,8 +500,8 @@
       let img = imgs.idle, frame = 0, fw = SPR.fw, drawW = dw;
       if (state === "hurt") {
         img = imgs.hurt;
-        fw = 80;
-        drawW = Math.round(dh * 80 / SPR.fh);
+        fw = hurtFw;
+        drawW = hurtDw;
         frame = 0;
       } else if (state === "run") {
         img = imgs.run;
@@ -510,9 +518,9 @@
         frame = Math.floor(animT) % SPR.nf;
       }
       if (img.complete && img.naturalWidth > 0) {
-        const shakeX = state === "hurt" && hitT > 0 ? Math.round((Math.random() - 0.5) * hitT * 16) : 0;
-        const dx = Math.round(p.x + p.w / 2 - drawW / 2) + shakeX;
-        const dy = Math.round(p.y + p.h - dh + 2);
+        const shakeX = state === "hurt" && hitT > 0 ? Math.round((Math.random() - 0.5) * hitT * 16 * dpr) / dpr : 0;
+        const dx = Math.round((p.x + p.w / 2 - drawW / 2) * dpr) / dpr + shakeX;
+        const dy = Math.round((p.y + p.h - dh) * dpr) / dpr + (dh / SPR.fh);
         ctx.drawImage(img, frame * fw, 0, fw, SPR.fh, dx, dy, drawW, dh);
       } else {
         ctx.fillStyle = "#9f5f34"; ctx.fillRect(p.x, p.y + 12, p.w, p.h - 12);
