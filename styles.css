@@ -1576,9 +1576,9 @@ html[data-theme="light"] .fab-avatar-dash {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(6, 9, 8, 0.56);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(6, 9, 8, 0.34);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
   padding: 20px;
 }
 .runner-menu-overlay.hidden { display: none; }
@@ -1637,4 +1637,23 @@ html[data-theme="light"] .fab-avatar-dash {
   min-width: 160px;
   justify-content: center;
   padding: 10px 22px;
+}
+
+.runner-weapon {
+  color: #0b100e;
+  background: #c6ff00;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+.runner-weapon.hidden { display: none; }
+.runner-pad-btn.runner-pad-fire {
+  border-color: rgba(255, 255, 255, 0.16);
+  opacity: 0.45;
+}
+.runner-pad-btn.runner-pad-fire.is-armed {
+  border-color: #c6ff00;
+  color: #c6ff00;
+  opacity: 1;
 }
