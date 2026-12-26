@@ -482,8 +482,8 @@
     }
     resize();
 
-    const FPS_LOCK = 6;
-    const FRAME_MS = 1000 / FPS_LOCK;
+    // Sweet spot: smooth 60 fps game/scroll/physics + classic pixel-art sprite cadence (8 fps idle / 12 fps run)
+    const FRAME_MS = 1000 / 60;
     const SIM_MS = 1000 / 60;
     let obs = [], sc = 0, alive = false, gameOver = false, f = 0, animT = 0, hitT = 0, hurtAnim = 0, raf = null, lastTs = 0, renderAcc = 0, simAcc = 0;
 
@@ -587,7 +587,7 @@
             hurtAnim++;
             if (hitT > 0) hitT = Math.max(0, hitT - 0.045);
           } else {
-            animT += 0.06;
+            animT += 8 / 60;
           }
           continue;
         }
@@ -599,7 +599,7 @@
 
         const speed = Math.max(6.2, W * 0.0062) + sc / 780;
         if (p.y >= p.g - 1) {
-          animT += 0.10 + sc / 15000;
+          animT += Math.min(16, 12 + sc / 350) / 60;
         }
 
         const spawnGap = Math.max(46, 82 - Math.floor(sc / 220));
