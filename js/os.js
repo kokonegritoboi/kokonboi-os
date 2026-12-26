@@ -482,7 +482,7 @@
     }
     resize();
 
-    const FPS_LOCK = 24;
+    const FPS_LOCK = 12;
     const FRAME_MS = 1000 / FPS_LOCK;
     const SIM_MS = 1000 / 60;
     let obs = [], sc = 0, alive = false, gameOver = false, f = 0, animT = 0, hitT = 0, hurtAnim = 0, raf = null, lastTs = 0, renderAcc = 0, simAcc = 0;
@@ -587,7 +587,7 @@
             hurtAnim++;
             if (hitT > 0) hitT = Math.max(0, hitT - 0.045);
           } else {
-            animT += 0.22;
+            animT += 0.12;
           }
           continue;
         }
@@ -599,7 +599,7 @@
 
         const speed = Math.max(6.2, W * 0.0062) + sc / 780;
         if (p.y >= p.g - 1) {
-          animT += 0.36 + sc / 4500;
+          animT += 0.19 + sc / 9000;
         }
 
         const spawnGap = Math.max(46, 82 - Math.floor(sc / 220));
