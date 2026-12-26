@@ -434,7 +434,17 @@
         <span id="runner-best" class="runner-best">BEST: ${localStorage.getItem("koko_runner_best") || 0}</span>
         <button id="runner-start" class="tool-btn btn-accent" type="button">JUGAR</button>
       </div>
-      <div class="runner-bottom-hint">Espacio o tap para saltar · Esc para salir</div>
+      <div class="runner-touch-controls" id="runner-touch-controls" aria-hidden="true">
+        <div class="runner-touch-group">
+          <button class="runner-pad-btn" data-key="left" type="button" aria-label="Izquierda">◀</button>
+          <button class="runner-pad-btn" data-key="right" type="button" aria-label="Derecha">▶</button>
+        </div>
+        <div class="runner-touch-group">
+          <button class="runner-pad-btn" data-key="down" type="button" aria-label="Agacharse">▼</button>
+          <button class="runner-pad-btn runner-pad-jump" data-key="jump" type="button" aria-label="Saltar">▲</button>
+        </div>
+      </div>
+      <div class="runner-bottom-hint">WASD / Flechas · Espacio saltar · Esc salir</div>
     `;
     document.body.appendChild(overlay);
 
@@ -453,18 +463,41 @@
       run: new Image(),
       jump: new Image(),
       hurt: new Image(),
+      crouch: new Image(),
       e1: new Image(),
       e2: new Image(),
+      bg1: new Image(),
+      bg2: new Image(),
+      bg3: new Image(),
     };
-    imgs.idle.src = "assets/runner/koko-idle.png?v=2";
-    imgs.run.src  = "assets/runner/koko-run.png?v=3";
-    imgs.jump.src = "assets/runner/koko-jump.png?v=2";
-    imgs.hurt.src = "assets/runner/koko-hurt.png?v=3";
-    imgs.e1.src   = "assets/runner/enemy1-walk.png?v=1";
-    imgs.e2.src   = "assets/runner/enemy2-walk.png?v=1";
+    imgs.idle.src   = "assets/runner/koko-idle.png?v=2";
+    imgs.run.src    = "assets/runner/koko-run.png?v=3";
+    imgs.jump.src   = "assets/runner/koko-jump.png?v=2";
+    imgs.hurt.src   = "assets/runner/koko-hurt.png?v=3";
+    imgs.crouch.src = "assets/runner/koko-crouch.png?v=1";
+    imgs.e1.src     = "assets/runner/enemy1-walk.png?v=1";
+    imgs.e2.src     = "assets/runner/enemy2-walk.png?v=1";
+    imgs.bg1.src    = "assets/runner/bg-1.webp?v=1";
+    imgs.bg2.src    = "assets/runner/bg-2.webp?v=1";
+    imgs.bg3.src    = "assets/runner/bg-3.webp?v=1";
+    const bgList = [imgs.bg1, imgs.bg2, imgs.bg3];
 
     let W = 0, H = 0, dpr = 1, GROUND_Y = 0, dw = 96, dh = 152, runDw = 112, hurtDw = 108;
-    const p = { x: 96, y: 0, vy: 0, w: 40, h: 74, g: 0 };
+    const p = {
+      x: 120, y: 0, vx: 0, vy: 0,
+      w: 40, h: 74, standH: 74, crouchH: 50,
+      onGround: true, facing: 1, crouching: false, crouchT: 0,
+    };
+
+    const keys = { left: false, right: false, down: false };
+    let platforms = [], enemies = [], pops = [];
+    let camX = 0, maxWorldX = 0, genX = 0, bonusScore = 0, sc = 0;
+    let alive = false, gameOver = false, animT = 0, enemyAnimT = 0, hitT = 0, hurtAnim = 0;
+    let jumpBuf = 0, coyote = 0, raf = null, lastTs = 0, renderAcc = 0, simAcc = 0;
+
+    // Sweet spot: smooth 60 fps motion/scroll/physics + classic pixel-art sprite cadence
+    const FRAME_MS = 1000 / 60;
+    const SIM_MS = 1000 / 60;
 
     function resize() {
       W = window.innerWidth;
@@ -473,9 +506,8 @@
       c.width = Math.round(W * dpr);
       c.height = Math.round(H * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      GROUND_Y = Math.round(H * 0.78);
+      GROUND_Y = Math.round(H * 0.80);
       // Lock sprite scale to an exact integer multiple of physical screen pixels
-      // so every 8-bit pixel renders as a crisp 1:1 square on mobile and desktop.
       const targetPhysH = Math.max(88, Math.min(138, H * 0.21)) * dpr;
       const physScale = Math.max(1, Math.round(targetPhysH / SPR.fh));
       dh = (SPR.fh * physScale) / dpr;
@@ -483,30 +515,182 @@
       runDw = (runFw * physScale) / dpr;
       hurtDw = (hurtFw * physScale) / dpr;
       p.w = Math.round(dw * 0.54);
-      p.h = Math.round(dh * 0.72);
-      p.x = Math.round(Math.max(64, Math.min(180, W * 0.14)));
-      const wasOnGround = p.y >= p.g - 1 || p.g === 0;
-      p.g = GROUND_Y - p.h;
-      if (wasOnGround) p.y = p.g;
+      p.standH = Math.round(dh * 0.72);
+      p.crouchH = Math.round(dh * 0.50);
+      const prevBottom = p.y + p.h;
+      p.h = p.crouching ? p.crouchH : p.standH;
+      if (p.onGround || prevBottom === 0) p.y = GROUND_Y - p.h;
+      else p.y = Math.min(GROUND_Y - p.h, prevBottom - p.h);
     }
     resize();
 
-    // Sweet spot: smooth 60 fps game/scroll/physics + classic pixel-art sprite cadence (8 fps idle / 12 fps run)
-    const FRAME_MS = 1000 / 60;
-    const SIM_MS = 1000 / 60;
-    let obs = [], sc = 0, alive = false, gameOver = false, f = 0, animT = 0, enemyAnimT = 0, hitT = 0, hurtAnim = 0, jumpBuf = 0, coyote = 0, raf = null, lastTs = 0, renderAcc = 0, simAcc = 0;
+    function spawnChunk(startX) {
+      // Starter Mario-style elevated platforms (clean brutalist neon blocks)
+      const pw = Math.round(Math.max(110, Math.min(200, W * 0.19)));
+      const gap = Math.round(140 + Math.random() * 140);
+      const px = startX + gap;
+      const lowTier = GROUND_Y - Math.round(dh * (0.95 + Math.random() * 0.28));
+      platforms.push({ x: px, y: lowTier, w: pw, h: 18 });
 
-    function drawGround() {
-      ctx.fillStyle = "rgba(198, 255, 0, 0.08)";
-      ctx.fillRect(0, GROUND_Y + 4, W, H - GROUND_Y);
+      if (Math.random() < 0.55) {
+        const pw2 = Math.round(90 + Math.random() * 90);
+        const px2 = px + pw + Math.round(70 + Math.random() * 80);
+        const highTier = lowTier - Math.round(dh * (0.62 + Math.random() * 0.22));
+        if (highTier > 90) {
+          platforms.push({ x: px2, y: highTier, w: pw2, h: 18 });
+        }
+      }
+
+      // Ground enemy patrolling left/right
+      const kind = Math.random() < 0.5 ? 0 : 1;
+      const ew = Math.round(runDw * (kind === 0 ? 0.56 : 0.44));
+      const eh = Math.round(dh * (kind === 0 ? 0.42 : 0.56));
+      const ex = startX + Math.round(220 + Math.random() * 220);
+      const speed = (kind === 0 ? 1.55 : 1.95) + Math.min(1.6, sc / 3000);
+      enemies.push({
+        x: ex, y: GROUND_Y - eh, w: ew, h: eh, kind,
+        vx: -speed, minX: Math.max(260, ex - 220), maxX: ex + 220, alive: true,
+      });
+
+      // Occasional enemy walking on the elevated platform
+      if (Math.random() < 0.45) {
+        const pk = Math.random() < 0.5 ? 0 : 1;
+        const pew = Math.round(runDw * (pk === 0 ? 0.56 : 0.44));
+        const peh = Math.round(dh * (pk === 0 ? 0.42 : 0.56));
+        enemies.push({
+          x: px + pw / 2 - pew / 2, y: lowTier - peh, w: pew, h: peh, kind: pk,
+          vx: -(1.25 + Math.random() * 0.5), minX: px + 4, maxX: px + pw - pew - 4, alive: true,
+        });
+      }
+
+      return px + pw + Math.round(170 + Math.random() * 140);
+    }
+
+    function ensureWorld() {
+      const target = camX + W + 900;
+      while (genX < target) {
+        genX = spawnChunk(genX);
+      }
+      // Trim far-behind items to keep memory tiny
+      const cullX = camX - W;
+      if (platforms.length > 28) platforms = platforms.filter(pl => pl.x + pl.w > cullX);
+      if (enemies.length > 28) enemies = enemies.filter(en => en.alive && en.x + en.w > cullX);
+    }
+
+    function resetWorld() {
+      platforms = [];
+      enemies = [];
+      pops = [];
+      camX = 0;
+      maxWorldX = 0;
+      bonusScore = 0;
+      sc = 0;
+      p.x = Math.round(Math.max(80, W * 0.16));
+      p.h = p.standH;
+      p.y = GROUND_Y - p.h;
+      p.vx = 0;
+      p.vy = 0;
+      p.facing = 1;
+      p.crouching = false;
+      p.crouchT = 0;
+      p.onGround = true;
+      genX = Math.max(420, W * 0.58);
+      ensureWorld();
+      scoreEl.textContent = "SCORE: 0";
+    }
+
+    function drawBackground() {
+      // Smoothly cycle through uploaded panoramic backgrounds every 2200px of camera travel
+      const zoneLen = 2200;
+      const zoneIdx = Math.floor(camX / zoneLen) % bgList.length;
+      const bgImg = bgList[zoneIdx];
+      if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
+        const aspect = bgImg.naturalWidth / bgImg.naturalHeight;
+        const drawH = Math.max(H, Math.round(H * 1.0));
+        const tileW = Math.round(drawH * aspect);
+        const scroll = ((camX * 0.25) % tileW + tileW) % tileW;
+        for (let tx = -scroll; tx < W + tileW; tx += tileW) {
+          ctx.drawImage(bgImg, Math.floor(tx), 0, tileW + 1, drawH);
+        }
+        // Subtle dark scrim so 8-bit characters & platforms pop clearly
+        ctx.fillStyle = "rgba(8, 12, 10, 0.34)";
+        ctx.fillRect(0, 0, W, H);
+      } else {
+        ctx.fillStyle = "#0b100e";
+        ctx.fillRect(0, 0, W, H);
+      }
+    }
+
+    function drawGroundAndPlatforms() {
+      // Floor
+      ctx.fillStyle = "rgba(10, 14, 12, 0.88)";
+      ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
       ctx.fillStyle = "#c6ff00";
       ctx.fillRect(0, GROUND_Y, W, 4);
-      // subtle moving floor ticks when running
-      const tickOff = Math.floor((sc * 4.5) % 48);
-      ctx.fillStyle = "rgba(198, 255, 0, 0.22)";
+      const tickOff = ((Math.floor(camX) % 48) + 48) % 48;
+      ctx.fillStyle = "rgba(198, 255, 0, 0.24)";
       for (let x = -tickOff; x < W; x += 48) {
         ctx.fillRect(x, GROUND_Y + 14, 16, 2);
       }
+
+      // Platforms
+      for (let i = 0; i < platforms.length; i++) {
+        const pl = platforms[i];
+        const sx = Math.round(pl.x - camX);
+        if (sx + pl.w < -40 || sx > W + 40) continue;
+        ctx.fillStyle = "rgba(14, 19, 17, 0.94)";
+        ctx.fillRect(sx, pl.y, pl.w, pl.h);
+        ctx.fillStyle = "#c6ff00";
+        ctx.fillRect(sx, pl.y, pl.w, 4);
+        ctx.strokeStyle = "rgba(198, 255, 0, 0.25)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(sx + 0.5, pl.y + 0.5, pl.w - 1, pl.h - 1);
+      }
+    }
+
+    function drawSpriteMirrored(img, sx, sy, sw, sh, dx, dy, drawW, drawH, flipX) {
+      if (!flipX) {
+        ctx.drawImage(img, sx, sy, sw, sh, dx, dy, drawW, drawH);
+      } else {
+        ctx.save();
+        ctx.translate(dx + drawW, dy);
+        ctx.scale(-1, 1);
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, drawW, drawH);
+        ctx.restore();
+      }
+    }
+
+    function drawEnemies() {
+      ctx.imageSmoothingEnabled = false;
+      const eFrame = Math.floor(enemyAnimT) % SPR.nf;
+      const pxStep = dh / SPR.fh;
+      for (let i = 0; i < enemies.length; i++) {
+        const en = enemies[i];
+        if (!en.alive) continue;
+        const sx = en.x - camX;
+        if (sx + runDw < -40 || sx - runDw > W + 40) continue;
+        const eImg = en.kind === 1 ? imgs.e2 : imgs.e1;
+        if (eImg.complete && eImg.naturalWidth > 0) {
+          const ex = Math.round((sx + en.w / 2 - runDw / 2) * dpr) / dpr;
+          const ey = Math.round((en.y + en.h - dh) * dpr) / dpr + pxStep;
+          // Enemies natively face left; flip horizontally only when patrolling right
+          drawSpriteMirrored(eImg, eFrame * runFw, 0, runFw, SPR.fh, ex, ey, runDw, dh, en.vx > 0);
+        } else {
+          ctx.fillStyle = "#00e5d1";
+          ctx.fillRect(Math.round(sx), Math.round(en.y), en.w, en.h);
+        }
+      }
+    }
+
+    function drawPops() {
+      ctx.font = '700 13px "IBM Plex Mono", monospace';
+      ctx.textAlign = "center";
+      for (let i = 0; i < pops.length; i++) {
+        const pp = pops[i];
+        ctx.fillStyle = `rgba(198, 255, 0, ${Math.max(0, pp.life).toFixed(2)})`;
+        ctx.fillText(pp.text, Math.round(pp.x - camX), Math.round(pp.y));
+      }
+      ctx.textAlign = "start";
     }
 
     function drawPlayer(state) {
@@ -517,6 +701,12 @@
         fw = hurtFw;
         drawW = hurtDw;
         frame = 0;
+      } else if (state === "crouch") {
+        img = imgs.crouch;
+        fw = runFw;
+        drawW = runDw;
+        // Animate smoothly into crouch hold frames (0→1→2→3/4)
+        frame = p.crouchT < 3 ? Math.floor(p.crouchT) : (3 + (Math.floor(animT * 0.35) % 2));
       } else if (state === "run") {
         img = imgs.run;
         fw = runFw;
@@ -533,23 +723,25 @@
         img = imgs.idle;
         frame = Math.floor(animT) % SPR.nf;
       }
+
       if (img.complete && img.naturalWidth > 0) {
         const pxStep = dh / SPR.fh;
         let offX = 0, offY = 0;
         if (state === "hurt") {
-          // Recoil hop + knockback + subtle post-hit stagger snapped to physical pixels
-          const recoilX = -hitT * 18 + (hitT > 0 ? (Math.random() - 0.5) * hitT * 10 : 0);
+          const recoilDir = -p.facing;
+          const recoilX = recoilDir * (hitT * 18) + (hitT > 0 ? (Math.random() - 0.5) * hitT * 10 : 0);
           const hopY = hitT > 0 ? -Math.sin(Math.min(1, hitT) * Math.PI) * 20 : 0;
           const pulseY = hitT <= 0 ? Math.round(Math.sin(hurtAnim * 0.16)) * pxStep : 0;
           offX = Math.round(recoilX * dpr) / dpr;
           offY = Math.round(hopY * dpr) / dpr + pulseY;
         }
-        const dx = Math.round((p.x + p.w / 2 - drawW / 2) * dpr) / dpr + offX;
+        const screenX = p.x - camX;
+        const dx = Math.round((screenX + p.w / 2 - drawW / 2) * dpr) / dpr + offX;
         const dy = Math.round((p.y + p.h - dh) * dpr) / dpr + pxStep + offY;
-        ctx.drawImage(img, frame * fw, 0, fw, SPR.fh, dx, dy, drawW, dh);
+        drawSpriteMirrored(img, frame * fw, 0, fw, SPR.fh, dx, dy, drawW, dh, p.facing < 0);
       } else {
-        ctx.fillStyle = "#9f5f34"; ctx.fillRect(p.x, p.y + 12, p.w, p.h - 12);
-        ctx.fillStyle = "#0a0c0b"; ctx.fillRect(p.x, p.y, p.w, 14);
+        ctx.fillStyle = "#9f5f34"; ctx.fillRect(Math.round(p.x - camX), Math.round(p.y + 12), p.w, p.h - 12);
+        ctx.fillStyle = "#0a0c0b"; ctx.fillRect(Math.round(p.x - camX), Math.round(p.y), p.w, 14);
       }
     }
 
@@ -557,36 +749,50 @@
       ctx.textAlign = "center";
       ctx.fillStyle = "#c6ff00";
       ctx.font = `700 ${Math.round(Math.max(22, Math.min(34, W * 0.032)))}px "IBM Plex Mono", monospace`;
-      ctx.fillText(title, W / 2, Math.round(H * 0.42));
+      ctx.fillText(title, W / 2, Math.round(H * 0.36));
       if (sub) {
-        ctx.fillStyle = "rgba(238,243,240,0.68)";
+        ctx.fillStyle = "rgba(238,243,240,0.82)";
         ctx.font = `500 13px "IBM Plex Mono", monospace`;
-        ctx.fillText(sub, W / 2, Math.round(H * 0.42) + 30);
+        ctx.fillText(sub, W / 2, Math.round(H * 0.36) + 30);
       }
       ctx.textAlign = "start";
     }
 
     const doJump = () => {
-      p.vy = -(Math.max(13.5, Math.min(17.5, H * 0.022)));
-      p.y = Math.min(p.y, p.g - 2);
+      p.crouching = false;
+      p.h = p.standH;
+      p.vy = -(Math.max(13.8, Math.min(18.0, H * 0.0235)));
+      p.y -= 2;
+      p.onGround = false;
       jumpBuf = 0;
       coyote = 0;
     };
 
     const jump = () => {
       if (!alive) return;
-      if (p.y >= p.g - 1 || coyote > 0) {
+      if (p.onGround || coyote > 0) {
         doJump();
-        renderFrame(); // zero-delay visual lift on exact input frame
+        renderFrame();
       } else {
-        jumpBuf = 9; // ~150 ms jump buffer so early taps fire on landing
+        jumpBuf = 9; // ~150 ms buffer
       }
     };
     runnerJumpFn = jump;
 
     function startGame() {
       if (raf) cancelAnimationFrame(raf);
-      p.y = p.g; p.vy = 0; obs = []; sc = 0; alive = true; gameOver = false; f = 0; animT = 0; enemyAnimT = 0; hitT = 0; hurtAnim = 0; jumpBuf = 0; coyote = 0; lastTs = 0; renderAcc = FRAME_MS; simAcc = 0;
+      resetWorld();
+      alive = true;
+      gameOver = false;
+      animT = 0;
+      enemyAnimT = 0;
+      hitT = 0;
+      hurtAnim = 0;
+      jumpBuf = 0;
+      coyote = 0;
+      lastTs = 0;
+      renderAcc = FRAME_MS;
+      simAcc = 0;
       startBtn.textContent = "REINICIAR";
       raf = requestAnimationFrame(loop);
     }
@@ -594,6 +800,8 @@
     function closeGame() {
       if (raf) { cancelAnimationFrame(raf); raf = null; }
       window.removeEventListener("resize", resize);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
       overlay.remove();
       runnerJumpFn = null;
       runnerCloseFn = null;
@@ -608,53 +816,120 @@
             if (hitT > 0) hitT = Math.max(0, hitT - 0.045);
           } else {
             animT += 8 / 60;
+            enemyAnimT += 10 / 60;
           }
           continue;
         }
-        f++; sc++;
+
+        // Jump buffer & coyote time
         if (jumpBuf > 0) jumpBuf--;
-        if (p.y >= p.g - 1) coyote = 5; // ~83 ms coyote window
+        if (p.onGround) coyote = 5;
         else if (coyote > 0) coyote--;
 
-        if (jumpBuf > 0 && (p.y >= p.g - 1 || coyote > 0)) {
+        if (jumpBuf > 0 && (p.onGround || coyote > 0)) {
           doJump();
         }
+
+        // Crouch state (only when grounded)
+        const wantCrouch = keys.down && p.onGround;
+        if (wantCrouch !== p.crouching) {
+          const bottom = p.y + p.h;
+          p.crouching = wantCrouch;
+          p.h = p.crouching ? p.crouchH : p.standH;
+          p.y = bottom - p.h;
+          if (!wantCrouch) p.crouchT = 0;
+        }
+        if (p.crouching && p.crouchT < 4) p.crouchT += 0.35;
+
+        // Horizontal movement (WASD / Arrows)
+        const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+        const maxVx = p.crouching ? 2.1 : Math.max(5.0, Math.min(7.2, W * 0.0058));
+        if (moveDir !== 0) {
+          p.vx += (moveDir * maxVx - p.vx) * 0.32;
+          p.facing = moveDir;
+        } else {
+          p.vx *= 0.72;
+          if (Math.abs(p.vx) < 0.1) p.vx = 0;
+        }
+        p.x = Math.max(24, p.x + p.vx);
+
+        // Gravity & platform/ground collisions
+        const prevBottom = p.y + p.h;
         const gravity = Math.max(0.68, Math.min(0.92, H * 0.00112));
         p.vy += gravity;
         p.y += p.vy;
-        if (p.y >= p.g) {
-          p.y = p.g;
-          p.vy = 0;
-          if (jumpBuf > 0) doJump();
-        }
+        p.onGround = false;
 
-        const speed = Math.max(6.2, W * 0.0062) + sc / 780;
-        if (p.y >= p.g - 1) {
-          animT += Math.min(16, 12 + sc / 350) / 60;
-        }
-
-        enemyAnimT += Math.min(14, 10 + sc / 450) / 60;
-        const spawnGap = Math.max(52, 88 - Math.floor(sc / 240));
-        if (f % spawnGap === 0) {
-          const kind = Math.random() < 0.5 ? 0 : 1;
-          const ow = Math.round(runDw * (kind === 0 ? 0.56 : 0.44));
-          const oh = Math.round(dh * (kind === 0 ? 0.42 : 0.56));
-          obs.push({ x: W + 20, w: ow, h: oh, kind });
-        }
-        for (let i = obs.length - 1; i >= 0; i--) {
-          const o = obs[i];
-          o.x -= speed;
-          if (p.x < o.x + o.w && p.x + p.w > o.x && p.y + p.h > GROUND_Y - o.h) {
-            alive = false;
-            gameOver = true;
-            hitT = 1.0;
-            const b = Math.max(sc, Number(localStorage.getItem("koko_runner_best") || 0));
-            localStorage.setItem("koko_runner_best", b);
-            bestEl.textContent = "BEST: " + b;
-            startBtn.textContent = "REINTENTAR";
-            break;
+        if (p.vy >= 0) {
+          for (let i = 0; i < platforms.length; i++) {
+            const pl = platforms[i];
+            if (p.x + p.w > pl.x + 4 && p.x < pl.x + pl.w - 4) {
+              if (prevBottom <= pl.y + 8 && p.y + p.h >= pl.y) {
+                p.y = pl.y - p.h;
+                p.vy = 0;
+                p.onGround = true;
+                break;
+              }
+            }
           }
-          if (o.x + o.w < -40) obs.splice(i, 1);
+        }
+        if (p.y + p.h >= GROUND_Y) {
+          p.y = GROUND_Y - p.h;
+          p.vy = 0;
+          p.onGround = true;
+        }
+
+        // Camera smoothly follows player forward/backward
+        const desiredCam = Math.max(0, p.x - W * 0.32);
+        camX += (desiredCam - camX) * 0.18;
+        if (p.x > maxWorldX) maxWorldX = p.x;
+        sc = Math.floor(maxWorldX / 12) + bonusScore;
+        ensureWorld();
+
+        // Sprite cadences
+        if (p.onGround) {
+          if (Math.abs(p.vx) > 0.6 && !p.crouching) {
+            animT += Math.min(16, 12 + sc / 600) / 60;
+          } else {
+            animT += 8 / 60;
+          }
+        }
+        enemyAnimT += Math.min(14, 10 + sc / 500) / 60;
+
+        // Enemy patrol & collisions (Mario-style stomp on top vs hurt on side)
+        for (let i = 0; i < enemies.length; i++) {
+          const en = enemies[i];
+          if (!en.alive) continue;
+          en.x += en.vx;
+          if (en.x < en.minX) { en.x = en.minX; en.vx = Math.abs(en.vx); }
+          if (en.x > en.maxX) { en.x = en.maxX; en.vx = -Math.abs(en.vx); }
+
+          if (p.x < en.x + en.w && p.x + p.w > en.x && p.y < en.y + en.h && p.y + p.h > en.y) {
+            const isStomp = p.vy > 0 && (prevBottom <= en.y + en.h * 0.45);
+            if (isStomp) {
+              en.alive = false;
+              p.vy = -(Math.max(10.5, Math.min(13.5, H * 0.017)));
+              p.onGround = false;
+              bonusScore += 100;
+              pops.push({ x: en.x + en.w / 2, y: en.y, text: "+100", life: 1.0 });
+            } else {
+              alive = false;
+              gameOver = true;
+              hitT = 1.0;
+              const b = Math.max(sc, Number(localStorage.getItem("koko_runner_best") || 0));
+              localStorage.setItem("koko_runner_best", b);
+              bestEl.textContent = "BEST: " + b;
+              startBtn.textContent = "REINTENTAR";
+              break;
+            }
+          }
+        }
+
+        // Update floating score pops
+        for (let i = pops.length - 1; i >= 0; i--) {
+          pops[i].y -= 0.9;
+          pops[i].life -= 0.03;
+          if (pops[i].life <= 0) pops.splice(i, 1);
         }
       }
       if (alive) scoreEl.textContent = "SCORE: " + sc;
@@ -662,22 +937,10 @@
 
     function renderFrame() {
       ctx.clearRect(0, 0, W, H);
-      drawGround();
-      ctx.imageSmoothingEnabled = false;
-      const eFrame = Math.floor(enemyAnimT) % SPR.nf;
-      const ePxStep = dh / SPR.fh;
-      for (let i = 0; i < obs.length; i++) {
-        const o = obs[i];
-        const eImg = o.kind === 1 ? imgs.e2 : imgs.e1;
-        if (eImg.complete && eImg.naturalWidth > 0) {
-          const ex = Math.round((o.x + o.w / 2 - runDw / 2) * dpr) / dpr;
-          const ey = Math.round((GROUND_Y - dh) * dpr) / dpr + ePxStep;
-          ctx.drawImage(eImg, eFrame * runFw, 0, runFw, SPR.fh, ex, ey, runDw, dh);
-        } else {
-          ctx.fillStyle = "#00e5d1";
-          ctx.fillRect(o.x, GROUND_Y - o.h, o.w, o.h);
-        }
-      }
+      drawBackground();
+      drawGroundAndPlatforms();
+      drawEnemies();
+      drawPops();
       if (!alive) {
         if (gameOver) {
           drawPlayer("hurt");
@@ -688,11 +951,14 @@
           drawOverlayText("GAME OVER", `SCORE: ${sc} · PULSA REINTENTAR O ESPACIO`);
         } else {
           drawPlayer("idle");
-          drawOverlayText("RUNNER.app", "PULSA JUGAR O ESPACIO");
+          drawOverlayText("RUNNER.app", "WASD / FLECHAS · ESPACIO SALTAR");
         }
         return;
       }
-      drawPlayer(p.y < p.g - 1 ? "jump" : "run");
+      if (!p.onGround) drawPlayer("jump");
+      else if (p.crouching) drawPlayer("crouch");
+      else if (Math.abs(p.vx) > 0.6) drawPlayer("run");
+      else drawPlayer("idle");
     }
 
     function loop(now) {
@@ -701,13 +967,11 @@
       lastTs = now;
       renderAcc += dt;
       simAcc += dt;
-
       if (renderAcc < FRAME_MS) {
         raf = requestAnimationFrame(loop);
         return;
       }
       renderAcc %= FRAME_MS;
-
       const simSteps = Math.min(6, Math.floor(simAcc / SIM_MS));
       if (simSteps > 0) {
         simAcc -= simSteps * SIM_MS;
@@ -717,32 +981,63 @@
       raf = requestAnimationFrame(loop);
     }
 
+    function onKeyDown(e) {
+      if (!document.getElementById("runner-fullscreen")) return;
+      if (e.code === "Escape") { e.preventDefault(); closeGame(); return; }
+      if (e.code === "KeyA" || e.code === "ArrowLeft")  { e.preventDefault(); keys.left = true; }
+      if (e.code === "KeyD" || e.code === "ArrowRight") { e.preventDefault(); keys.right = true; }
+      if (e.code === "KeyS" || e.code === "ArrowDown")  { e.preventDefault(); keys.down = true; }
+      if (e.code === "KeyW" || e.code === "ArrowUp" || e.code === "Space") {
+        e.preventDefault();
+        if (!alive) startGame();
+        else jump();
+      }
+    }
+    function onKeyUp(e) {
+      if (e.code === "KeyA" || e.code === "ArrowLeft")  keys.left = false;
+      if (e.code === "KeyD" || e.code === "ArrowRight") keys.right = false;
+      if (e.code === "KeyS" || e.code === "ArrowDown")  keys.down = false;
+    }
+
+    // Mobile touch pad buttons
+    overlay.querySelectorAll(".runner-pad-btn").forEach(btn => {
+      const k = btn.dataset.key;
+      const down = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        btn.classList.add("is-down");
+        if (k === "jump") {
+          if (!alive) startGame();
+          else jump();
+        } else {
+          keys[k] = true;
+        }
+      };
+      const up = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        btn.classList.remove("is-down");
+        if (k !== "jump") keys[k] = false;
+      };
+      btn.addEventListener("pointerdown", down);
+      btn.addEventListener("pointerup", up);
+      btn.addEventListener("pointercancel", up);
+      btn.addEventListener("pointerleave", up);
+    });
+
     startBtn.addEventListener("click", startGame);
     exitBtn.addEventListener("click", closeGame);
     overlay.addEventListener("pointerdown", e => {
-      if (e.target.closest("#runner-start, #runner-exit-btn")) return;
+      if (e.target.closest("#runner-start, #runner-exit-btn, .runner-pad-btn")) return;
       e.preventDefault();
       if (!alive) startGame();
       else jump();
     });
     window.addEventListener("resize", resize);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
 
-    if (!runnerKeyBound) {
-      runnerKeyBound = true;
-      window.addEventListener("keydown", e => {
-        if (!document.getElementById("runner-fullscreen")) return;
-        if (e.code === "Escape" && runnerCloseFn) {
-          e.preventDefault();
-          runnerCloseFn();
-        } else if (e.code === "Space") {
-          e.preventDefault();
-          const btn = document.getElementById("runner-start");
-          if (runnerJumpFn && btn && btn.textContent === "REINICIAR") runnerJumpFn();
-          else if (btn) btn.click();
-        }
-      });
-    }
-
+    resetWorld();
     renderAcc = FRAME_MS;
     raf = requestAnimationFrame(loop);
   }
